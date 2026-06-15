@@ -1,0 +1,1 @@
+/Users/deviousprius/Documents/pdfconverted/.venv/bin/python /Users/deviousprius/Documents/pdfconverted/pdf_to_png_pages.py

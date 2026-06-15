@@ -1,0 +1,14 @@
+[project]
+name = "gallery-pdf-loader"
+version = "1.0.0"
+description = "Convert PDFs to 320x240 slide images and load them into the HP Prime Gallery app"
+requires-python = ">=3.10"
+dependencies = [
+    "pymupdf>=1.24.0",
+    "Pillow>=10.0.0",
+]
+
+# Scripts-only project (pdf_to_png_pages.py + gallery-web). Don't try to build it
+# as an installable package — uv sync just provisions the dependencies.
+[tool.uv]
+package = false

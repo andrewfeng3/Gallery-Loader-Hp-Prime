@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Gallery · HP Prime Image Loader</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --panel: #141925;
+    --panel-2: #1b2233;
+    --line: #2a3346;
+    --txt: #e6ecf5;
+    --muted: #8a97ad;
+    --accent: #4f9cff;
+    --accent-2: #36d399;
+    --violet: #bf5af2;
+    --warn: #f7b955;
+    --danger: #f87171;
+    --radius: 14px;
+    --shadow: 0 12px 40px rgba(0,0,0,.45);
+    font-synthesis: none;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(1200px 700px at 70% -10%, #18233a 0%, var(--bg) 55%);
+    color: var(--txt);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    line-height: 1.5;
+    min-height: 100vh;
+  }
+  a { color: var(--accent); }
+  .wrap { max-width: 940px; margin: 0 auto; padding: 30px 22px 80px; }
+  code { background: #0c111b; border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; font-size: .9em; }
+
+  /* SVG icons */
+  .i { width: 1.05em; height: 1.05em; display: inline-block; vertical-align: -0.16em; fill: none;
+       stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
+  .btn .i { width: 16px; height: 16px; }
+
+  /* Hero */
+  .hero { display: flex; gap: 28px; align-items: center; flex-wrap: wrap; margin-bottom: 24px; }
+  .badge { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent);
+           background: rgba(79,156,255,.1); border: 1px solid rgba(79,156,255,.3);
+           padding: 4px 12px; border-radius: 999px; display: inline-flex; gap: 7px; align-items: center; }
+  .badge .i { width: 13px; height: 13px; }
+  h1 { font-size: 36px; line-height: 1.1; margin: 12px 0 8px; letter-spacing: -.02em; }
+  .sub { color: var(--muted); font-size: 15px; max-width: 540px; }
+  .hero-art { flex: 0 0 auto; }
+  .calc { width: 150px; height: 224px; border-radius: 20px; padding: 13px;
+          background: linear-gradient(160deg, #2b3346, #161b27);
+          border: 1px solid var(--line); box-shadow: var(--shadow); }
+  .calc .screen { height: 86px; border-radius: 8px; background: #0a1730; border: 1px solid #20407a;
+          display: grid; place-items: center; color: #4f7fd6; font-size: 11px; letter-spacing: .1em; }
+  .calc .brand { font-size: 9px; color: var(--muted); text-align: right; margin: 6px 2px; letter-spacing: .12em; }
+  .keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+  .keys span { height: 15px; border-radius: 4px; background: #222a3b; border: 1px solid #313c52; }
+  .keys span.hot { background: #233a63; border-color: #2f5da3; }
+
+  /* Sections / cards */
+  section { margin-top: 26px; }
+  .sec-title { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+  .sec-title h2 { font-size: 18px; margin: 0; letter-spacing: -.01em; }
+  .sec-title .hint { color: var(--muted); font-size: 13px; }
+  .sec-title .step-num { color: var(--accent); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+          box-shadow: var(--shadow); padding: 20px; }
+  .grid { display: grid; gap: 14px; }
+  .grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
+  @media (max-width: 760px){ .grid.cols-3 { grid-template-columns: 1fr; } h1{font-size:30px;} }
+
+  /* Buttons */
+  .btn { appearance: none; border: 1px solid var(--line); background: var(--panel-2); color: var(--txt);
+         font-size: 14px; font-weight: 600; padding: 11px 16px; border-radius: 10px; cursor: pointer;
+         transition: .15s ease; display: inline-flex; align-items: center; gap: 9px; }
+  .btn:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .btn:active { transform: translateY(0); }
+  .btn:disabled { opacity: .55; cursor: not-allowed; transform: none; }
+  .btn.primary { background: linear-gradient(180deg, #5aa4ff, #357ae6); border-color: #357ae6; color: #fff; }
+  .btn.good { background: linear-gradient(180deg, #3fdca0, #21b07c); border-color: #21b07c; color: #06241a; }
+  .btn.ghost { background: transparent; }
+  .btn-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+  .hero-btn { flex: 1; min-width: 260px; font-size: 16px; padding: 16px 22px; justify-content: center; }
+  .hero-btn .i { width: 19px; height: 19px; }
+
+  /* Status dashboard */
+  .statuscard { padding: 18px 20px; }
+  .statusbar { display: flex; gap: 26px; flex-wrap: wrap; align-items: stretch; justify-content: space-between; }
+  .meta-btns { gap: 8px; margin-top: 3px; }
+  .meta-btns .btn { flex: 1; justify-content: center; padding: 8px 12px; font-size: 13px; }
+  .detect-out { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .stat-flow { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .stat-tile { display: flex; gap: 12px; align-items: center; }
+  .stat-tile .num { font-size: 23px; font-weight: 750; font-variant-numeric: tabular-nums; line-height: 1; }
+  .stat-tile .lab { font-size: 11.5px; color: var(--muted); margin-top: 4px; letter-spacing: .02em; }
+  .chip { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex: 0 0 auto; }
+  .chip .i { width: 20px; height: 20px; stroke-width: 1.9; }
+  .chip.blue { background: rgba(79,156,255,.14); color: #7fb6ff; }
+  .chip.violet { background: rgba(191,90,242,.15); color: #cf94f6; }
+  .chip.green { background: rgba(54,211,153,.15); color: var(--accent-2); }
+  .flow-arrow { color: var(--muted); opacity: .45; width: 18px; height: 18px; }
+  .stat-meta { display: flex; flex-direction: column; gap: 8px; min-width: 248px; justify-content: center;
+          border-left: 1px solid var(--line); padding-left: 24px; }
+  .meta-row { display: flex; align-items: center; gap: 9px; font-size: 12.5px; color: var(--muted); }
+  .meta-row .i { width: 15px; height: 15px; opacity: .8; }
+  .meta-row .v { margin-left: auto; }
+  .meta-row .recheck { margin-left: auto; }
+  @media (max-width: 720px){ .stat-meta { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); padding-top: 14px; width: 100%; } }
+
+  .stat { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+  .stat b { color: var(--txt); font-variant-numeric: tabular-nums; }
+  .pill { font-size: 12px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line);
+          color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+  .pill.ok { color: var(--accent-2); border-color: rgba(54,211,153,.4); background: rgba(54,211,153,.08); }
+  .pill.bad { color: var(--warn); border-color: rgba(247,185,89,.4); background: rgba(247,185,89,.08); }
+  .pill.warn { color: var(--warn); border-color: rgba(247,185,89,.4); background: rgba(247,185,89,.08); }
+  .pill .ledot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+  .path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px;
+          background: #0c111b; border: 1px solid var(--line); border-radius: 8px; padding: 8px 11px;
+          color: #b9c6dc; word-break: break-all; }
+  .checklist { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .check { font-size: 12.5px; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--line);
+           display: inline-flex; gap: 6px; align-items: center; }
+  .check.on { color: var(--accent-2); border-color: rgba(54,211,153,.35); }
+  .check.off { color: var(--warn); border-color: rgba(247,185,89,.35); }
+  .check .i { width: 13px; height: 13px; }
+
+  /* Upload */
+  #drop { border: 1.5px dashed var(--line); border-radius: 12px; padding: 24px; text-align: center;
+          color: var(--muted); transition: .15s; cursor: pointer; }
+  #drop.drag { border-color: var(--accent); background: rgba(79,156,255,.06); color: var(--txt); }
+  #drop .i { width: 30px; height: 30px; opacity: .7; }
+  .pdflist { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; max-height: 220px; overflow: auto; }
+  .pdflist .row { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--txt);
+          background: #0c111b; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; transition: border-color .12s, opacity .12s; }
+  .pdflist .row .grip { cursor: grab; color: var(--muted); display: grid; place-items: center; flex: 0 0 auto; }
+  .pdflist .row .grip .i { width: 15px; height: 15px; stroke-width: 2.4; }
+  .pdflist .row .grip:active { cursor: grabbing; }
+  .pdflist .row.dragging { opacity: .4; border-color: var(--accent); }
+  .pdflist .row.drop-before { box-shadow: 0 -2px 0 var(--accent); }
+  .pdflist .row.drop-after { box-shadow: 0 2px 0 var(--accent); }
+  .pdflist .row .nm { word-break: break-all; flex: 1; }
+  .pdflist .row .num2 { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 11.5px; min-width: 20px; text-align: right; }
+  .pdflist .row .ic { color: var(--muted); }
+  .pdflist .row .x { margin-left: auto; cursor: pointer; color: var(--muted); border: 1px solid var(--line);
+          border-radius: 6px; width: 24px; height: 24px; display: grid; place-items: center; flex: 0 0 auto; transition: .15s; }
+  .pdflist .row .x .i { width: 13px; height: 13px; }
+  .pdflist .row .x:hover { color: #fff; background: var(--danger); border-color: var(--danger); }
+  .pdflist .empty { color: var(--muted); font-size: 13px; padding: 4px 2px; }
+  .count-bubble { font-variant-numeric: tabular-nums; }
+
+  .note { margin-top: 16px; border-radius: 10px; border: 1px solid rgba(54,211,153,.35);
+          background: rgba(54,211,153,.07); color: #cfe9df; padding: 13px 15px; font-size: 13.5px;
+          display: flex; gap: 10px; }
+  .note.warn { border-color: rgba(247,185,89,.4); background: rgba(247,185,89,.08); color: #f3dcb0; }
+  .note .i { width: 17px; height: 17px; flex: 0 0 auto; margin-top: 1px; }
+
+  /* Step tracker */
+  .steps { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+  .steps .step { flex: 1; min-width: 150px; border: 1px solid var(--line); border-radius: 10px;
+          padding: 12px 14px; background: #0c111b; display: flex; gap: 11px; align-items: center; transition: .2s; }
+  .steps .step .dot { width: 27px; height: 27px; border-radius: 50%; border: 2px solid var(--line);
+          display: grid; place-items: center; font-size: 12px; font-weight: 700; flex: 0 0 auto; color: var(--muted); }
+  .steps .step .dot .i { width: 14px; height: 14px; }
+  .steps .step .lbl { font-size: 13.5px; font-weight: 700; }
+  .steps .step .sub2 { font-size: 11px; color: var(--muted); margin-top: 1px; }
+  .steps .step.active { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(79,156,255,.22) inset; }
+  .steps .step.active .dot { border-color: var(--accent); color: var(--accent); }
+  .steps .step.done { border-color: rgba(54,211,153,.45); }
+  .steps .step.done .dot { border-color: var(--accent-2); background: var(--accent-2); color: #06241a; }
+  .steps .step.err { border-color: rgba(247,185,89,.55); }
+  .steps .step.err .dot { border-color: var(--warn); color: var(--warn); }
+
+  /* Collapsible folds */
+  details.fold { margin-top: 16px; border: 1px solid var(--line); border-radius: var(--radius);
+          background: var(--panel); box-shadow: var(--shadow); overflow: hidden; }
+  details.fold > summary { list-style: none; cursor: pointer; padding: 15px 20px; font-weight: 700;
+          font-size: 15px; display: flex; align-items: center; gap: 10px; user-select: none; }
+  details.fold > summary::-webkit-details-marker { display: none; }
+  details.fold > summary > .i:first-child { color: var(--accent); width: 17px; height: 17px; }
+  details.fold > summary .s-hint { font-weight: 400; font-size: 12.5px; color: var(--muted); }
+  details.fold > summary .chev { margin-left: auto; transition: .2s; color: var(--muted); width: 15px; height: 15px; }
+  details.fold[open] > summary .chev { transform: rotate(90deg); }
+  details.fold .fold-body { padding: 4px 20px 20px; }
+  .adv-h { font-weight: 700; font-size: 13.5px; margin: 12px 0 0; }
+
+  /* Functions */
+  .funcs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px,1fr)); gap: 10px; }
+  .fbtn { text-align: left; flex-direction: column; align-items: flex-start; gap: 3px; padding: 12px 13px; }
+  .fbtn .k { font-size: 11px; color: var(--accent); letter-spacing: .04em; }
+  .fbtn .n { font-weight: 700; font-size: 14px; }
+  .sim { margin-top: 14px; min-height: 54px; border-radius: 10px; border: 1px solid var(--line);
+         background: #0a1730; color: #cfe0ff; padding: 12px 14px; font-size: 13.5px; display:flex; gap:10px; align-items:center;}
+  .sim .key { font-family: ui-monospace, monospace; background:#10254b; border:1px solid #2f5da3;
+         border-radius:6px; padding:2px 8px; color:#9cc2ff; font-size:12px; white-space:nowrap; }
+  .sim .i { width: 16px; height: 16px; }
+
+  /* Log */
+  #log { font-family: ui-monospace, monospace; font-size: 12.5px; color: var(--muted); max-height: 170px; overflow: auto; }
+  #log .ln { padding: 2px 0; border-bottom: 1px solid #161c28; }
+  #log .ln.ok { color: var(--accent-2); }
+  #log .ln.err { color: var(--warn); }
+
+  footer { margin-top: 44px; color: var(--muted); font-size: 12.5px; text-align: center; }
+  .toast { position: fixed; right: 18px; bottom: 18px; background: var(--panel-2); border:1px solid var(--line);
+           border-radius: 10px; padding: 12px 16px; box-shadow: var(--shadow); transform: translateY(120%);
+           transition: .25s; max-width: 360px; font-size: 13.5px; }
+  .toast.show { transform: translateY(0); }
+  .spin { display:inline-block; width:13px; height:13px; border:2px solid rgba(255,255,255,.25);
+          border-top-color:#fff; border-radius:50%; animation: sp .7s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+
+  /* Confirm modal */
+  .modal-overlay { position: fixed; inset: 0; background: rgba(5,8,14,.62); backdrop-filter: blur(3px);
+          display: none; align-items: center; justify-content: center; z-index: 1000; }
+  .modal-overlay.show { display: flex; }
+  .modal { width: min(440px, 92vw); background: var(--panel); border: 1px solid var(--line);
+          border-radius: 16px; box-shadow: 0 24px 70px rgba(0,0,0,.6); padding: 24px;
+          transform: translateY(10px) scale(.97); opacity: 0; transition: .16s ease; }
+  .modal-overlay.show .modal { transform: none; opacity: 1; }
+  .modal .ttl { font-size: 18px; font-weight: 700; letter-spacing: -.01em; display:flex; gap:10px; align-items:center; }
+  .modal .ttl .i { width: 20px; height: 20px; color: var(--warn); }
+  .modal .msg { color: var(--muted); font-size: 14px; line-height: 1.55; margin-top: 8px; }
+  .modal .acts { display: flex; gap: 10px; justify-content: flex-end; margin-top: 22px; }
+  .modal .acts .btn { padding: 11px 22px; font-size: 14.5px; }
+  .modal .acts .btn.danger { background: linear-gradient(180deg,#ff6b66,#e0433d); border-color:#e0433d; color:#fff; }
+</style>
+</head>
+<body>
+
+<!-- ===== SVG icon sprite ===== -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-file" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><line x1="8.5" y1="8" x2="15.5" y2="8"/><line x1="8.5" y1="12" x2="15.5" y2="12"/><line x1="8.5" y1="16" x2="13" y2="16"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h3.2a2 2 0 0 1 1.4.6L12 7h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l4.5-4.5a2 2 0 0 1 2.8 0L17 18"/><path d="M14 15l1.8-1.8a2 2 0 0 1 2.8 0L21 15.5"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><line x1="8" y1="20" x2="16" y2="20"/><line x1="12" y1="16" x2="12" y2="20"/></symbol>
+  <symbol id="i-calc" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2.5"/><rect x="8" y="6" width="8" height="3.5" rx="1"/><line x1="8.5" y1="13" x2="8.6" y2="13"/><line x1="12" y1="13" x2="12.1" y2="13"/><line x1="15.5" y1="13" x2="15.6" y2="13"/><line x1="8.5" y1="16.5" x2="8.6" y2="16.5"/><line x1="12" y1="16.5" x2="12.1" y2="16.5"/><line x1="15.5" y1="16.5" x2="15.6" y2="16.5"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 4 21 9 16 9"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4"/><polyline points="7.5 8.5 12 4 16.5 8.5"/><path d="M5 20h14"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><polyline points="4 7 20 7"/><path d="M6.5 7l.8 12a2 2 0 0 0 2 1.9h5.4a2 2 0 0 0 2-1.9L19.5 7"/><path d="M9.5 7V4.5h5V7"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></symbol>
+  <symbol id="i-rocket" viewBox="0 0 24 24"><path d="M5.5 15.5c-1.2 1.2-1.6 4.6-1.6 4.6s3.4-.4 4.6-1.6"/><path d="M9 15l-3-3c4-7 9-8 12-7 1 3 0 8-7 12l-2-2z"/><circle cx="14.5" cy="9.5" r="1.5"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24"><polyline points="3 5 3 11 9 11"/><path d="M5.5 16a8 8 0 1 0 1.2-9.2L3 11"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><line x1="4" y1="7" x2="20" y2="7"/><circle cx="14" cy="7" r="2.3"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="17" r="2.3"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><polygon points="13 2 4.5 13.5 11 13.5 10.5 22 19.5 10.5 13 10.5 13 2"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M21.5 3.5L11 14"/><path d="M21.5 3.5l-6.7 17-3.8-7.5-7.5-3.8z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><line x1="20.5" y1="20.5" x2="15.6" y2="15.6"/></symbol>
+  <symbol id="i-tool" viewBox="0 0 24 24"><path d="M14.5 6.5a3.8 3.8 0 0 0-5 5L4 17v3h3l5.5-5.5a3.8 3.8 0 0 0 5-5l-2.4 2.4-2.5-2.5z"/></symbol>
+  <symbol id="i-eraser" viewBox="0 0 24 24"><path d="M4 16.5L13 7.5a2.5 2.5 0 0 1 3.5 0l3 3a2.5 2.5 0 0 1 0 3.5L15 19H8z"/><line x1="8" y1="19" x2="20" y2="19"/><line x1="9.5" y1="12" x2="15.5" y2="18"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/><line x1="8.5" y1="6" x2="20" y2="6"/><line x1="8.5" y1="12" x2="20" y2="12"/><line x1="8.5" y1="18" x2="20" y2="18"/></symbol>
+  <symbol id="i-pointer" viewBox="0 0 24 24"><path d="M5.5 3.5l5 15 2.2-6.3L19 10z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><polyline points="4.5 12.5 9.5 17.5 19.5 6.5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l8.5 15H3.5z"/><line x1="12" y1="10" x2="12" y2="14"/><line x1="12" y1="17" x2="12.05" y2="17"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><line x1="6.5" y1="6.5" x2="17.5" y2="17.5"/><line x1="17.5" y1="6.5" x2="6.5" y2="17.5"/></symbol>
+  <symbol id="i-convert" viewBox="0 0 24 24"><polyline points="16 3 20 7 16 11"/><path d="M4 11V9a3 3 0 0 1 3-3h13"/><polyline points="8 21 4 17 8 13"/><path d="M20 13v2a3 3 0 0 1-3 3H4"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 24 24"><line x1="9" y1="6" x2="9.01" y2="6"/><line x1="15" y1="6" x2="15.01" y2="6"/><line x1="9" y1="12" x2="9.01" y2="12"/><line x1="15" y1="12" x2="15.01" y2="12"/><line x1="9" y1="18" x2="9.01" y2="18"/><line x1="15" y1="18" x2="15.01" y2="18"/></symbol>
+  <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><line x1="9" y1="3" x2="9" y2="6"/><line x1="15" y1="3" x2="15" y2="6"/><line x1="9" y1="18" x2="9" y2="21"/><line x1="15" y1="18" x2="15" y2="21"/><line x1="3" y1="9" x2="6" y2="9"/><line x1="3" y1="15" x2="6" y2="15"/><line x1="18" y1="9" x2="21" y2="9"/><line x1="18" y1="15" x2="21" y2="15"/></symbol>
+</svg>
+
+<div class="wrap">
+
+  <!-- HERO -->
+  <div class="hero">
+    <div>
+      <span class="badge"><svg class="i"><use href="#i-image"/></svg> HP Prime · PNG / JPG Viewer</span>
+      <h1>Gallery Loader</h1>
+      <p class="sub">Upload your PDFs, then hit one button to <b>convert</b> them to slide images,
+        <b>deploy</b> them into <code>Gallery.hpappdir</code>, and <b>line up the drop</b> to your calculator.</p>
+    </div>
+    <div class="hero-art">
+      <div class="calc">
+        <div class="screen">G A L L E R Y</div>
+        <div class="brand">HP&nbsp;PRIME</div>
+        <div class="keys">
+          <span></span><span class="hot"></span><span class="hot"></span><span></span>
+          <span class="hot"></span><span class="hot"></span><span class="hot"></span><span></span>
+          <span></span><span class="hot"></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- STATUS DASHBOARD -->
+  <div class="card statuscard">
+    <div class="statusbar">
+      <div class="stat-flow">
+        <div class="stat-tile">
+          <div class="chip blue"><svg class="i"><use href="#i-file"/></svg></div>
+          <div><div class="num" id="s-pdfs">—</div><div class="lab" id="s-srclabel">to convert</div></div>
+        </div>
+        <svg class="i flow-arrow"><use href="#i-arrow"/></svg>
+        <div class="stat-tile">
+          <div class="chip violet"><svg class="i"><use href="#i-image"/></svg></div>
+          <div><div class="num" id="s-output">—</div><div class="lab">Converted images</div></div>
+        </div>
+        <svg class="i flow-arrow"><use href="#i-arrow"/></svg>
+        <div class="stat-tile">
+          <div class="chip green"><svg class="i"><use href="#i-grid"/></svg></div>
+          <div><div class="num" id="s-hpapp">—</div><div class="lab">In Gallery</div></div>
+        </div>
+      </div>
+      <div class="stat-meta">
+        <div class="meta-row"><svg class="i"><use href="#i-folder"/></svg> Folder <span class="v"><span id="s-root" class="pill bad">—</span></span></div>
+        <div class="meta-row"><svg class="i"><use href="#i-monitor"/></svg> Connectivity Kit <span class="v"><span id="c-kit" class="pill">…</span></span></div>
+        <div class="meta-row"><svg class="i"><use href="#i-calc"/></svg> Calculator <span class="v"><span id="c-calc" class="pill">…</span></span></div>
+        <div class="meta-row meta-btns">
+          <button class="btn ghost" id="btn-detect"><svg class="i"><use href="#i-search"/></svg> Auto-Detect</button>
+          <button class="btn ghost" id="btn-recheck"><svg class="i"><use href="#i-refresh"/></svg> Re-check</button>
+        </div>
+      </div>
+    </div>
+    <div id="detect-out" class="detect-out" style="display:none">
+      <div class="path" id="detect-path"></div>
+      <div class="checklist" id="detect-checks"></div>
+    </div>
+  </div>
+
+  <!-- STEP 1 · UPLOAD -->
+  <section>
+    <div class="sec-title"><h2><span class="step-num">1 ·</span> Add PDFs or images</h2>
+      <span class="hint">all become 320×240 slides · <b>drag rows to set the order</b></span></div>
+    <div class="card">
+      <input type="file" id="file-input" accept="application/pdf,.pdf,image/jpeg,image/png,.jpg,.jpeg,.png,.bmp,.gif,.tif,.tiff,.webp" multiple hidden />
+      <div id="drop">
+        <svg class="i"><use href="#i-upload"/></svg>
+        <div style="margin-top:6px"><b>Click to choose files</b>, or drop them here</div>
+        <div style="font-size:12px;margin-top:4px">PDF or image (JPG / PNG) · multiple selection supported</div>
+      </div>
+      <div class="btn-row">
+        <button class="btn primary" id="btn-pick"><svg class="i"><use href="#i-upload"/></svg> Upload Files</button>
+        <button class="btn ghost" id="btn-clear-pdfs"><svg class="i"><use href="#i-trash"/></svg> Clear all</button>
+        <span class="stat" style="margin-left:auto">Uploaded: <b class="count-bubble" id="u-count">0</b> file(s)</span>
+      </div>
+      <div class="pdflist" id="pdflist"></div>
+    </div>
+  </section>
+
+  <!-- STEP 2 · ONE-CLICK -->
+  <section>
+    <div class="sec-title"><h2><span class="step-num">2 ·</span> One-Click Send</h2>
+      <span class="hint">convert → deploy → open Finder for the drop, in one go</span></div>
+    <div class="card">
+      <div class="btn-row" style="margin-top:0">
+        <button class="btn good hero-btn" id="btn-pipeline"><svg class="i"><use href="#i-rocket"/></svg> Convert → Deploy → Send to Calculator</button>
+        <button class="btn ghost" id="btn-reset"><svg class="i"><use href="#i-reset"/></svg> Reset</button>
+      </div>
+      <div class="steps">
+        <div class="step" id="step-convert"><div class="dot">1</div><div><div class="lbl">Convert</div><div class="sub2">PDFs → images</div></div></div>
+        <div class="step" id="step-deploy"><div class="dot">2</div><div><div class="lbl">Deploy</div><div class="sub2">→ Gallery.hpappdir</div></div></div>
+        <div class="step" id="step-send"><div class="dot">3</div><div><div class="lbl">Send</div><div class="sub2">Finder + color tag</div></div></div>
+      </div>
+      <div class="note" id="pipe-note" style="display:none"></div>
+    </div>
+  </section>
+
+  <!-- ADVANCED -->
+  <details class="fold">
+    <summary><svg class="i"><use href="#i-sliders"/></svg> Advanced <span class="s-hint">— run individual steps</span><svg class="i chev"><use href="#i-arrow"/></svg></summary>
+    <div class="fold-body">
+      <div class="adv-h">Run a single step</div>
+      <div class="btn-row" style="margin-top:8px">
+        <button class="btn" id="btn-convert"><svg class="i"><use href="#i-convert"/></svg> Convert</button>
+        <button class="btn" id="btn-deploy"><svg class="i"><use href="#i-zap"/></svg> Place output JPGs</button>
+        <button class="btn" id="btn-send"><svg class="i"><use href="#i-send"/></svg> Send (open Finder)</button>
+        <span class="stat" id="convert-status" style="margin-left:auto"></span>
+      </div>
+    </div>
+  </details>
+
+  <!-- MAINTENANCE -->
+  <details class="fold">
+    <summary><svg class="i"><use href="#i-tool"/></svg> Maintenance <span class="s-hint">— reset working folders (deletes files)</span><svg class="i chev"><use href="#i-arrow"/></svg></summary>
+    <div class="fold-body">
+      <div class="grid cols-3" style="margin-top:12px">
+        <div class="card" style="box-shadow:none">
+          <div style="font-weight:700">Clean All</div>
+          <p class="sub" style="font-size:12.5px;margin:6px 0 0">Empty both <code>output/</code> and <code>pdfs/</code>.</p>
+          <div class="btn-row"><button class="btn" id="btn-clean"><svg class="i"><use href="#i-trash"/></svg> Clean All</button></div>
+        </div>
+        <div class="card" style="box-shadow:none">
+          <div style="font-weight:700">Clear Output</div>
+          <p class="sub" style="font-size:12.5px;margin:6px 0 0">Empty only <code>output/</code> images.</p>
+          <div class="btn-row"><button class="btn" id="btn-clear-output"><svg class="i"><use href="#i-eraser"/></svg> Clear Output</button></div>
+        </div>
+        <div class="card" style="box-shadow:none">
+          <div style="font-weight:700">Clean Gallery</div>
+          <p class="sub" style="font-size:12.5px;margin:6px 0 0">Remove images from <code>Gallery.hpappdir</code> (keeps icon.png + app files).</p>
+          <div class="btn-row"><button class="btn" id="btn-clean-gallery"><svg class="i"><use href="#i-image"/></svg> Clean Gallery</button></div>
+        </div>
+      </div>
+    </div>
+  </details>
+
+  <!-- ACTIVITY LOG -->
+  <details class="fold" open>
+    <summary><svg class="i"><use href="#i-list"/></svg> Activity log <svg class="i chev"><use href="#i-arrow"/></svg></summary>
+    <div class="fold-body"><div id="log"></div></div>
+  </details>
+
+  <!-- FUNCTIONS -->
+  <details class="fold">
+    <summary><svg class="i"><use href="#i-grid"/></svg> Calculator Functions <span class="s-hint">— every Gallery control & its key</span><svg class="i chev"><use href="#i-arrow"/></svg></summary>
+    <div class="fold-body">
+      <div class="funcs" id="funcs" style="margin-top:12px"></div>
+      <div class="sim" id="sim"><svg class="i"><use href="#i-pointer"/></svg><span>Tap any function above to see how it maps on the HP Prime keypad.</span></div>
+    </div>
+  </details>
+
+  <footer>
+    Gallery v2.4.0 · HP-PPL · GPL-3.0 · Manuel Andrés Vélez, 2023 — web loader runs locally on your Mac.
+  </footer>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div class="modal-overlay" id="modal-overlay">
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="ttl" id="modal-title"><span id="modal-ic"></span><span id="modal-title-text">Are you sure?</span></div>
+    <div class="msg" id="modal-msg"></div>
+    <div class="acts">
+      <button class="btn ghost" id="modal-cancel">Cancel</button>
+      <button class="btn danger" id="modal-ok">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const svg = (name, extra = '') => `<svg class="i ${extra}" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
+const api = async (path, opts) => {
+  const r = await fetch(path, opts);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+  return j;
+};
+function toast(msg, ms = 3200) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), ms);
+}
+function log(msg, cls = '') {
+  const l = $('#log'); const d = document.createElement('div');
+  d.className = 'ln ' + cls; d.textContent = msg; l.prepend(d);
+}
+const TAG_DOT = { Red:'#ff5b56', Orange:'#ff9f2e', Yellow:'#ffd60a', Green:'#34c759',
+  Blue:'#0a84ff', Purple:'#bf5af2', Gray:'#9a9aa0', Grey:'#9a9aa0' };
+
+// ---- status ----
+async function refresh() {
+  try {
+    const s = await api('/api/status');
+    $('#s-output').textContent = s.outputCount;
+    $('#s-pdfs').textContent = s.sourcesCount;
+    const parts = [];
+    if (s.pdfsCount) parts.push(`${s.pdfsCount} PDF`);
+    if (s.imagesCount) parts.push(`${s.imagesCount} image`);
+    $('#s-srclabel').textContent = parts.length ? parts.join(' · ') : 'to convert';
+    $('#s-hpapp').textContent = s.gallery ? s.gallery.hpappdirImages : '—';
+    const rootEl = $('#s-root');
+    if (s.galleryRoot) {
+      rootEl.textContent = s.galleryRoot.split('/').slice(-2).join('/');
+      rootEl.title = s.galleryRoot;
+      rootEl.className = 'pill ok';
+    } else { rootEl.textContent = 'not detected'; rootEl.title = ''; rootEl.className = 'pill bad'; }
+  } catch (e) { /* server starting */ }
+}
+function pillDot() { return '<span class="ledot"></span>'; }
+async function loadCalcStatus() {
+  const kit = $('#c-kit'), calc = $('#c-calc');
+  try {
+    const s = await api('/api/calc-status');
+    if (!s.kitInstalled) { kit.innerHTML = pillDot() + 'not installed'; kit.className = 'pill bad'; }
+    else if (s.kitRunning) { kit.innerHTML = pillDot() + 'running'; kit.className = 'pill ok'; }
+    else { kit.innerHTML = pillDot() + 'closed'; kit.className = 'pill warn'; }
+    if (s.calcConnected) { calc.innerHTML = pillDot() + (s.calcDetail || 'connected'); calc.className = 'pill ok'; }
+    else { calc.innerHTML = pillDot() + 'none on USB'; calc.className = 'pill warn'; }
+  } catch (e) { kit.textContent = calc.textContent = 'unknown'; }
+}
+$('#btn-recheck').addEventListener('click', async (e) => {
+  const b = e.currentTarget; b.disabled = true; b.innerHTML = '<span class="spin"></span> Checking…';
+  try { try { await api('/api/detect'); } catch {} await Promise.all([refresh(), loadCalcStatus(), loadSources()]); toast('Re-checked'); }
+  finally { b.disabled = false; b.innerHTML = svg('refresh') + ' Re-check'; }
+});
+
+// ---- upload (PDFs -> pdfs/, images -> images/) ----
+const fileInput = $('#file-input'), drop = $('#drop');
+const SRC_RE = /\.(pdf|jpe?g|png|bmp|gif|tiff?|webp)$/i;
+const isSource = (f) => f.type === 'application/pdf' || /^image\//.test(f.type) || SRC_RE.test(f.name);
+$('#btn-pick').addEventListener('click', () => fileInput.click());
+drop.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', () => uploadFiles([...fileInput.files]));
+['dragover','dragenter'].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('drag'); }));
+['dragleave','drop'].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('drag'); }));
+drop.addEventListener('drop', (e) => uploadFiles([...e.dataTransfer.files].filter(isSource)));
+
+async function uploadFiles(files) {
+  files = files.filter(isSource);
+  if (!files.length) { toast('Please choose PDF or image files.'); return; }
+  $('#u-count').textContent = '…';
+  let done = 0, fail = 0;
+  for (const f of files) {
+    try {
+      await api('/api/upload', { method: 'POST', headers: { 'X-Filename': encodeURIComponent(f.name) }, body: f });
+      done++;
+    } catch (e) { fail++; log('upload failed: ' + f.name + ' — ' + e.message, 'err'); }
+  }
+  toast(`Uploaded ${done} file${done===1?'':'s'}` + (fail ? `, ${fail} failed` : ''));
+  log(`Uploaded ${done} file(s)` + (fail ? `, ${fail} failed` : ''), fail ? 'err' : 'ok');
+  await loadSources(); refresh();
+}
+async function loadSources() {
+  const r = await api('/api/sources');
+  const rows = r.files || []; // ordered: manual order, then upload time for new files
+  $('#u-count').textContent = rows.length;
+  $('#pdflist').innerHTML = rows.length
+    ? rows.map(({ name, kind }, i) => `<div class="row" draggable="true" data-name="${encodeURIComponent(name)}">` +
+        `<span class="grip" title="Drag to reorder">${svg('grip')}</span>` +
+        `<span class="num2">${i + 1}</span>` +
+        `<span class="ic">${svg(kind === 'pdf' ? 'file' : 'image')}</span>` +
+        `<span class="nm">${name}</span>` +
+        `<span class="x" data-src="${encodeURIComponent(name)}" title="Remove ${name}">${svg('x')}</span></div>`).join('')
+    : '<div class="empty">No PDFs or images uploaded yet.</div>';
+}
+const pdflist = $('#pdflist');
+pdflist.addEventListener('click', async (e) => {
+  const x = e.target.closest('[data-src]'); if (!x) return;
+  const name = decodeURIComponent(x.dataset.src);
+  try {
+    await api('/api/delete-source', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
+    toast(`Removed ${name}`); loadSources(); refresh();
+  } catch (err) { toast('Remove failed: ' + err.message); }
+});
+
+// ---- drag-to-reorder (persists order; converter + gallery numbering follow it) ----
+let dragRow = null;
+function renumber() { [...pdflist.querySelectorAll('.row .num2')].forEach((el, i) => el.textContent = i + 1); }
+function rowAfterPoint(y) {
+  let closest = null, closestOffset = -Infinity;
+  for (const row of pdflist.querySelectorAll('.row:not(.dragging)')) {
+    const box = row.getBoundingClientRect();
+    const offset = y - box.top - box.height / 2;
+    if (offset < 0 && offset > closestOffset) { closestOffset = offset; closest = row; }
+  }
+  return closest;
+}
+pdflist.addEventListener('dragstart', (e) => {
+  const row = e.target.closest('.row'); if (!row) return;
+  dragRow = row; row.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move';
+  try { e.dataTransfer.setData('text/plain', row.dataset.name); } catch {}
+});
+pdflist.addEventListener('dragover', (e) => {
+  if (!dragRow) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+  const after = rowAfterPoint(e.clientY);
+  if (after === dragRow) return;
+  if (after == null) pdflist.appendChild(dragRow);
+  else pdflist.insertBefore(dragRow, after);
+  renumber();
+});
+pdflist.addEventListener('dragend', async () => {
+  if (!dragRow) return;
+  dragRow.classList.remove('dragging'); dragRow = null;
+  renumber();
+  const order = [...pdflist.querySelectorAll('.row')].map(r => decodeURIComponent(r.dataset.name));
+  try { await api('/api/reorder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ order }) }); toast('Order saved'); refresh(); }
+  catch (err) { toast('Reorder failed: ' + err.message); loadSources(); }
+});
+
+// ---- centered confirm modal ----
+function confirmModal({ title = 'Are you sure?', message = '', confirmLabel = 'Confirm', icon = 'alert', danger = true } = {}) {
+  return new Promise((resolve) => {
+    const ov = $('#modal-overlay'), ok = $('#modal-ok'), cancel = $('#modal-cancel');
+    $('#modal-title-text').textContent = title;
+    $('#modal-ic').innerHTML = svg(icon);
+    $('#modal-msg').textContent = message;
+    ok.textContent = confirmLabel;
+    ok.className = 'btn ' + (danger ? 'danger' : 'primary');
+    ov.classList.add('show');
+    const done = (val) => {
+      ov.classList.remove('show');
+      ok.onclick = cancel.onclick = ov.onclick = null;
+      document.removeEventListener('keydown', onKey);
+      resolve(val);
+    };
+    const onKey = (e) => { if (e.key === 'Escape') done(false); if (e.key === 'Enter') done(true); };
+    ok.onclick = () => done(true);
+    cancel.onclick = () => done(false);
+    ov.onclick = (e) => { if (e.target === ov) done(false); };
+    document.addEventListener('keydown', onKey);
+    setTimeout(() => ok.focus(), 30);
+  });
+}
+$('#btn-clear-pdfs').addEventListener('click', async () => {
+  const n = Number($('#u-count').textContent) || 0;
+  if (n && !(await confirmModal({ title: 'Clear all uploads', icon: 'trash',
+    message: `Remove all ${n} uploaded file(s) from pdfs/ and images/? This cannot be undone.`, confirmLabel: 'Remove all' }))) return;
+  try {
+    const r = await api('/api/clear-sources', { method: 'POST' });
+    toast(`Cleared ${r.removed} file(s)`); loadSources(); refresh();
+  } catch (err) { toast('Clear failed: ' + err.message); }
+});
+
+// ---- step tracker + send-note rendering ----
+function setStep(name, state, sub) {
+  const el = $('#step-' + name); if (!el) return;
+  el.className = 'step' + (state === 'idle' ? '' : ' ' + state);
+  const dot = el.querySelector('.dot');
+  const num = { convert: '1', deploy: '2', send: '3' }[name];
+  if (state === 'active') dot.innerHTML = '<span class="spin"></span>';
+  else if (state === 'done') dot.innerHTML = svg('check');
+  else if (state === 'err') dot.innerHTML = svg('x');
+  else dot.textContent = num;
+  if (sub !== undefined) el.querySelector('.sub2').textContent = sub;
+}
+function resetSteps() {
+  ['convert','deploy','send'].forEach(n => setStep(n, 'idle',
+    { convert:'PDFs → images', deploy:'→ Gallery.hpappdir', send:'Finder + color tag' }[n]));
+  const note = $('#pipe-note'); note.style.display = 'none'; note.innerHTML = '';
+}
+function showSendNote(r) {
+  const note = $('#pipe-note');
+  note.style.display = 'flex'; note.className = 'note';
+  const calcWarn = r.calc && !r.calc.connected
+    ? `<br><span style="opacity:.85">No calculator on USB — connect it (or use the Virtual Emulator).</span>` : '';
+  const dot = r.tagColor && TAG_DOT[r.tagColor]
+    ? `<span style="display:inline-block;width:11px;height:11px;border-radius:50%;background:${TAG_DOT[r.tagColor]};vertical-align:middle;margin:0 3px"></span>` : '';
+  const which = r.tagColor ? `the one with the ${dot}<b>${r.tagColor}</b> dot`
+    : (r.tagged ? 'the <b>tagged</b> one' : 'the <b>Gallery.hpappdir</b> folder');
+  note.innerHTML = svg('check') + `<div><b>Ready.</b> ${r.images} images in <code>${r.target}</code>. Finder is open next to the Kit.<br>` +
+    `<b>Final step:</b> drag ${which} onto the <b>HP Prime</b> in the Connectivity Kit’s Application Library.` +
+    (r.permIssue ? `<br><span style="opacity:.85">If the search bar didn’t fill in, grant your terminal app Accessibility permission.</span>` : '') +
+    calcWarn + `</div>`;
+}
+function showErrNote(msg) {
+  const note = $('#pipe-note');
+  note.style.display = 'flex'; note.className = 'note warn';
+  note.innerHTML = svg('alert') + '<div>' + msg + '</div>';
+}
+
+// ---- ONE-CLICK pipeline ----
+$('#btn-reset').addEventListener('click', async (e) => {
+  const b = e.currentTarget; b.disabled = true;
+  resetSteps();
+  try { try { await api('/api/detect'); } catch {} await Promise.all([refresh(), loadCalcStatus(), loadSources()]); toast('Reset — re-checked for new files'); }
+  finally { b.disabled = false; }
+});
+$('#btn-pipeline').addEventListener('click', async (e) => {
+  const b = e.currentTarget; const orig = b.innerHTML; b.disabled = true;
+  resetSteps();
+  try {
+    const st = await api('/api/status');
+    b.innerHTML = '<span class="spin"></span> Converting…';
+    if (st.sourcesCount > 0) {
+      setStep('convert', 'active', 'Converting…');
+      const c = await api('/api/convert', { method: 'POST' });
+      setStep('convert', 'done', `${c.outputCount} images · ${c.seconds}s`);
+      log(`Converted → ${c.outputCount} images (${c.seconds}s)`, 'ok');
+    } else if (st.outputCount > 0) {
+      setStep('convert', 'done', `using ${st.outputCount} existing`);
+      log(`No new uploads — using ${st.outputCount} existing images`);
+    } else {
+      setStep('convert', 'err', 'no files');
+      throw new Error('No PDFs or images uploaded and nothing in output/. Add a file first.');
+    }
+    b.innerHTML = '<span class="spin"></span> Deploying…';
+    setStep('deploy', 'active', 'Copying…');
+    const d = await api('/api/deploy', { method: 'POST' });
+    setStep('deploy', 'done', `${d.copied} copied`);
+    log(`Deployed ${d.copied} images → Gallery.hpappdir`, 'ok');
+    b.innerHTML = '<span class="spin"></span> Opening Finder…';
+    setStep('send', 'active', 'Finder…');
+    const s = await api('/api/send-to-calc', { method: 'POST' });
+    setStep('send', 'done', s.tagColor ? `${s.tagColor} dot` : 'ready');
+    showSendNote(s);
+    log(`Send ready — drag ${s.tagColor ? s.tagColor + '-tagged' : 'tagged'} folder → HP Prime`, 'ok');
+    toast(s.tagColor ? `Drag the ${s.tagColor}-dotted folder onto the HP Prime` : 'Folder ready — drag it onto the HP Prime');
+    refresh(); loadSources(); loadCalcStatus();
+  } catch (err) {
+    ['convert','deploy','send'].forEach(n => { const el = $('#step-' + n); if (el.classList.contains('active')) setStep(n, 'err'); });
+    showErrNote(err.message);
+    log('Pipeline failed: ' + err.message, 'err');
+    toast('Stopped: ' + err.message);
+  } finally { b.disabled = false; b.innerHTML = orig; }
+});
+
+// ---- individual steps (Advanced) ----
+$('#btn-convert').addEventListener('click', async (e) => {
+  const b = e.currentTarget; const orig = b.innerHTML; const stx = $('#convert-status');
+  b.disabled = true; b.innerHTML = '<span class="spin"></span> Converting…'; stx.textContent = 'Running…';
+  try {
+    const r = await api('/api/convert', { method: 'POST' });
+    log(`Converted in ${r.seconds}s → ${r.outputCount} images`, 'ok');
+    stx.textContent = `Done · ${r.outputCount} images`;
+    toast(`Converted → ${r.outputCount} images`); refresh();
+  } catch (err) { log('Convert failed: ' + err.message, 'err'); stx.textContent = 'Failed'; toast('Convert failed: ' + err.message); }
+  finally { b.disabled = false; b.innerHTML = orig; }
+});
+$('#btn-deploy').addEventListener('click', async (e) => {
+  const b = e.currentTarget; const orig = b.innerHTML;
+  b.disabled = true; b.innerHTML = '<span class="spin"></span> Copying…';
+  try {
+    const r = await api('/api/deploy', { method: 'POST' });
+    log(`Deployed ${r.copied}/${r.attempted} images → ${r.target}`, 'ok');
+    toast(`Copied ${r.copied} images into Gallery.hpappdir`); refresh();
+  } catch (err) { log('Deploy failed: ' + err.message, 'err'); toast('Deploy failed: ' + err.message); }
+  finally { b.disabled = false; b.innerHTML = orig; }
+});
+$('#btn-send').addEventListener('click', async (e) => {
+  const b = e.currentTarget; const orig = b.innerHTML;
+  b.disabled = true; b.innerHTML = '<span class="spin"></span> Opening Finder…';
+  try {
+    const r = await api('/api/send-to-calc', { method: 'POST' });
+    setStep('send', 'done', r.tagColor ? `${r.tagColor} dot` : 'ready');
+    showSendNote(r);
+    $('#pipe-note').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    log(`Send ready — drag ${r.tagColor ? r.tagColor + '-tagged' : 'tagged'} folder → HP Prime`, 'ok');
+    toast(r.tagColor ? `Drag the ${r.tagColor}-dotted folder onto the HP Prime` : 'Folder ready — drag it onto the HP Prime');
+    loadCalcStatus();
+  } catch (err) { showErrNote(err.message); log('Send failed: ' + err.message, 'err'); toast('Send failed: ' + err.message); }
+  finally { b.disabled = false; b.innerHTML = orig; }
+});
+
+// ---- detect ----
+$('#btn-detect').addEventListener('click', async (e) => {
+  const b = e.currentTarget; b.disabled = true; b.innerHTML = '<span class="spin"></span> Scanning…';
+  try {
+    const r = await api('/api/detect');
+    const out = $('#detect-out'); out.style.display = 'block';
+    if (!r.selected) {
+      $('#detect-path').textContent = 'No Gallery folder found in Documents, Desktop or Downloads.';
+      $('#detect-checks').innerHTML = ''; toast('No Gallery folder detected.');
+    } else {
+      const sel = r.selected;
+      $('#detect-path').textContent = sel.path + (r.matches.length > 1 ? '   (' + r.matches.length + ' candidates)' : '');
+      $('#detect-checks').innerHTML = Object.entries(sel.checks).map(([k, v]) =>
+        `<span class="check ${v ? 'on' : 'off'}">${svg(v ? 'check' : 'x')} ${k}</span>`).join('');
+      toast('Detected: ' + sel.path.split('/').slice(-1)[0]);
+    }
+    refresh();
+  } catch (err) { toast('Detect failed: ' + err.message); }
+  finally { b.disabled = false; b.innerHTML = svg('search') + ' Auto-Detect'; }
+});
+
+// ---- maintenance ----
+async function runMaint(b, endpoint, confirmOpts, onOk) {
+  if (confirmOpts && !(await confirmModal(confirmOpts))) return;
+  const orig = b.innerHTML; b.disabled = true; b.innerHTML = '<span class="spin"></span> Working…';
+  try { onOk(await api(endpoint, { method: 'POST' })); refresh(); }
+  catch (err) { log('Failed: ' + err.message, 'err'); toast('Failed: ' + err.message); }
+  finally { b.disabled = false; b.innerHTML = orig; }
+}
+$('#btn-clean').addEventListener('click', (e) =>
+  runMaint(e.currentTarget, '/api/clean',
+    { title: 'Clean All', icon: 'trash', confirmLabel: 'Delete all',
+      message: 'Delete ALL files in output/ and pdfs/? This cannot be undone.' },
+    (r) => { log(r.message, 'ok'); toast(r.message); loadSources(); }));
+$('#btn-clear-output').addEventListener('click', (e) =>
+  runMaint(e.currentTarget, '/api/clear-output',
+    { title: 'Clear Output', icon: 'eraser', confirmLabel: 'Delete output',
+      message: 'Delete ALL files in output/? This cannot be undone.' },
+    (r) => { log(r.message, 'ok'); toast(r.message); }));
+$('#btn-clean-gallery').addEventListener('click', (e) =>
+  runMaint(e.currentTarget, '/api/clean-gallery',
+    { title: 'Clean Gallery', icon: 'image', confirmLabel: 'Remove images',
+      message: 'Remove all images from Gallery.hpappdir? icon.png and the app files are kept.' },
+    (r) => {
+      log(`Cleaned ${r.removed} item(s) from ${r.hpappdir} — kept icon.png + app files`, 'ok');
+      toast(`Cleaned ${r.removed} item(s) from Gallery (${r.root.split('/').slice(-1)[0]})`);
+    }));
+
+// ---- functions reference ----
+const FUNCS = [
+  { n: 'Next Image', k: 'D-Pad Right', d: 'Show the next image in the gallery.' },
+  { n: 'Previous Image', k: 'D-Pad Left', d: 'Show the previous image.' },
+  { n: 'Zoom In', k: '[ + ]', d: 'Enlarge the current image; hold to keep zooming.' },
+  { n: 'Zoom Out', k: '[ − ]', d: 'Shrink the current image; hold to keep zooming.' },
+  { n: 'Scroll Up', k: '[ 8 ]', d: 'Pan the image upward.' },
+  { n: 'Scroll Down', k: '[ 2 ]', d: 'Pan the image downward.' },
+  { n: 'Scroll Left', k: '[ 4 ]', d: 'Pan the image left.' },
+  { n: 'Scroll Right', k: '[ 6 ]', d: 'Pan the image right.' },
+  { n: 'Center & Fit', k: '[ 5 ]', d: 'Reset zoom/pan and toggle fit-to-screen.' },
+  { n: 'Invert Colors', k: '[ +/− ]', d: 'Toggle dark-mode / negative colors.' },
+  { n: 'Blackout', k: '[ DEL ]', d: 'Temporarily blank the screen (panic button).' },
+  { n: 'Hide App', k: '[ HOME ]', d: 'Send Gallery to the background.' },
+  { n: 'Exit Viewer', k: '[ ON ] / [ ESC ]', d: 'Leave the image view and return to the file list.' },
+  { n: 'Pinch Zoom', k: 'Touch', d: 'Two-finger pinch / spread to zoom on the touchscreen.' },
+  { n: 'Drag to Pan', k: 'Touch', d: 'Drag a finger to move the image around.' },
+  { n: 'Open File', k: '[ VIEW ] menu', d: 'Choose a file from the list to open.' },
+  { n: 'Go To Page', k: '[ VIEW ] menu', d: 'Jump directly to a page / file number.' },
+  { n: 'Delete File', k: '[ VIEW ] menu', d: 'Delete a single image (keeps icon.png).' },
+  { n: 'Delete All', k: '[ VIEW ] menu', d: 'Delete every image except icon.png.' },
+  { n: 'Options', k: '[ VIEW ] menu', d: 'Image info, dark mode, fit-to-screen, scroll speed, zoom sensitivity.' },
+  { n: 'About', k: '[ VIEW ] menu', d: 'App version and author info.' },
+];
+$('#funcs').innerHTML = FUNCS.map((f, i) =>
+  `<button class="btn fbtn" data-fi="${i}"><span class="k">${f.k}</span><span class="n">${f.n}</span></button>`).join('');
+$('#funcs').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-fi]'); if (!b) return;
+  const f = FUNCS[b.dataset.fi];
+  $('#sim').innerHTML = `<span class="key">${f.k}</span><span><b>${f.n}</b> — ${f.d}</span>`;
+});
+
+// ---- init ----
+(async () => {
+  loadSources(); loadCalcStatus();
+  try { await api('/api/detect'); } catch {}
+  refresh();
+})();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>
