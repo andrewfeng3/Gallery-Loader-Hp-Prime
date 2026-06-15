@@ -34,9 +34,11 @@ Change the port with `PORT=5000 node server.js`.
   containing `Gallery.hpappdir`, `Gallery.hpp`, `Images`, `LICENSE` and
   `README.md`, and shows a validation checklist. Prefers
   `~/Documents/Gallery-main`.
-- **Upload Files** — opens Finder to pick **PDF or image (JPG/PNG…)** files; PDFs go
-  to `../pdfs/`, images to `../images/`. Shows a live count + file list. Drag-and-drop
-  also works. Convert them with `make run` or the Convert button.
+- **Upload Files / Upload Folder** — pick individual **PDF or image** files, or a
+  **whole folder** (nested files included). Accepts JPG, PNG, **HEIC/HEIF/AVIF**, TIFF,
+  WebP, BMP, GIF. PDFs go to `../pdfs/`, images to `../images/`; other files in a folder
+  are skipped. **HEIC/HEIF/AVIF are converted to JPG on upload** so the rest of the
+  pipeline stays standard. Shows a live count + a thumbnail per file. Drag-and-drop also works.
 - **Deploy → Gallery.hpappdir** — *Place output JPGs* copies every image from
   `../output/` (the converted slides) into the detected app folder.
   `icon.png` is never overwritten or deleted.
@@ -44,7 +46,7 @@ Change the port with `PORT=5000 node server.js`.
   PDFs **and images** into 320×240 JPGs in `../output/`. Standalone images are letterboxed
   on white and named with the same scheme (`pNN_<filename-slug>.jpg`) as PDF pages.
 - **Maintenance** (these delete files):
-  - *Clean All* — empties both `../output/` and `../pdfs/`.
+  - *Clean All* — empties `../output/`, `../pdfs/`, `../images/` **and** clears every image from the Gallery (keeps `icon.png` + app files).
   - *Clear Output* — empties only `../output/`.
   - *Clean Gallery* — auto-detects the Gallery folder, then removes every image
     from `Gallery.hpappdir`, keeping `icon.png` and the three app files.

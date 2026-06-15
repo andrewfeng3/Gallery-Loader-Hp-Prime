@@ -214,11 +214,13 @@
           border-top-color:#fff; border-radius:50%; animation: sp .7s linear infinite; }
   @keyframes sp { to { transform: rotate(360deg); } }
 
-  /* Per-file thumbnail in the upload list */
+  /* Per-file thumbnail in the upload list — icon placeholder + preview stacked in one cell,
+     so the image fills the whole box (and the icon only shows until/unless it loads). */
   .pdflist .row .rthumb { width: 46px; height: 35px; border-radius: 6px; overflow: hidden; flex: 0 0 auto;
-          background: #06101f; border: 1px solid var(--line); display: grid; place-items: center; }
-  .pdflist .row .rthumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .pdflist .row .rthumb .ph { color: var(--muted); display: grid; place-items: center; width: 100%; height: 100%; }
+          background: #06101f; border: 1px solid var(--line); display: grid; }
+  .pdflist .row .rthumb > * { grid-area: 1 / 1; width: 100%; height: 100%; }
+  .pdflist .row .rthumb img { object-fit: cover; display: block; }
+  .pdflist .row .rthumb .ph { display: grid; place-items: center; color: var(--muted); }
   .pdflist .row .rthumb .ph .i { width: 16px; height: 16px; }
 
   /* Sticky one-click action bar */
@@ -346,14 +348,16 @@
     <div class="sec-title"><h2><span class="step-num">1 ·</span> Add PDFs or images</h2>
       <span class="hint">all become 320×240 slides · <b>drag rows to set the order</b></span></div>
     <div class="card">
-      <input type="file" id="file-input" accept="application/pdf,.pdf,image/jpeg,image/png,.jpg,.jpeg,.png,.bmp,.gif,.tif,.tiff,.webp" multiple hidden />
+      <input type="file" id="file-input" multiple hidden />
+      <input type="file" id="folder-input" webkitdirectory multiple hidden />
       <div id="drop">
         <svg class="i"><use href="#i-upload"/></svg>
         <div style="margin-top:6px"><b>Click to choose files</b>, or drop them here</div>
-        <div style="font-size:12px;margin-top:4px">PDF or image (JPG / PNG) · multiple selection supported</div>
+        <div style="font-size:12px;margin-top:4px">PDF or image — JPG, PNG, HEIC, TIFF, WebP, BMP, GIF, AVIF… · pick files or a whole folder</div>
       </div>
       <div class="btn-row">
         <button class="btn primary" id="btn-pick"><svg class="i"><use href="#i-upload"/></svg> Upload Files</button>
+        <button class="btn" id="btn-pick-folder"><svg class="i"><use href="#i-folder"/></svg> Upload Folder</button>
         <button class="btn ghost" id="btn-clear-pdfs"><svg class="i"><use href="#i-trash"/></svg> Clear all</button>
         <span class="stat" style="margin-left:auto">Uploaded: <b class="count-bubble" id="u-count">0</b> file(s)</span>
       </div>
@@ -394,13 +398,13 @@
   </details>
 
   <!-- MAINTENANCE -->
-  <details class="fold">
-    <summary><svg class="i"><use href="#i-tool"/></svg> Maintenance <span class="s-hint">— reset working folders (deletes files)</span><svg class="i chev"><use href="#i-arrow"/></svg></summary>
+  <details class="fold" open>
+    <summary><svg class="i"><use href="#i-tool"/></svg> Maintenance <span class="s-hint">— reset working folders + Gallery (deletes files)</span><svg class="i chev"><use href="#i-arrow"/></svg></summary>
     <div class="fold-body">
       <div class="grid cols-3" style="margin-top:12px">
         <div class="card" style="box-shadow:none">
           <div style="font-weight:700">Clean All</div>
-          <p class="sub" style="font-size:12.5px;margin:6px 0 0">Empty both <code>output/</code> and <code>pdfs/</code>.</p>
+          <p class="sub" style="font-size:12.5px;margin:6px 0 0">Empty <code>output/</code>, <code>pdfs/</code> &amp; <code>images/</code>, and clear all images from the Gallery.</p>
           <div class="btn-row"><button class="btn" id="btn-clean"><svg class="i"><use href="#i-trash"/></svg> Clean All</button></div>
         </div>
         <div class="card" style="box-shadow:none">
@@ -596,29 +600,35 @@ $('#btn-recheck').addEventListener('click', async (e) => {
 });
 
 // ---- upload (PDFs -> pdfs/, images -> images/) ----
-const fileInput = $('#file-input'), drop = $('#drop');
-const SRC_RE = /\.(pdf|jpe?g|png|bmp|gif|tiff?|webp)$/i;
+const fileInput = $('#file-input'), folderInput = $('#folder-input'), drop = $('#drop');
+const SRC_RE = /\.(pdf|jpe?g|jfif|png|bmp|gif|tiff?|webp|heic|heif|avif)$/i;
 const isSource = (f) => f.type === 'application/pdf' || /^image\//.test(f.type) || SRC_RE.test(f.name);
 $('#btn-pick').addEventListener('click', () => fileInput.click());
+$('#btn-pick-folder').addEventListener('click', () => folderInput.click());
 drop.addEventListener('click', () => fileInput.click());
-fileInput.addEventListener('change', () => uploadFiles([...fileInput.files]));
+// reset .value after each pick so choosing the same file/folder again still fires 'change'
+fileInput.addEventListener('change', () => { uploadFiles([...fileInput.files]); fileInput.value = ''; });
+folderInput.addEventListener('change', () => { uploadFiles([...folderInput.files]); folderInput.value = ''; });
 ['dragover','dragenter'].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('drag'); }));
 ['dragleave','drop'].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('drag'); }));
-drop.addEventListener('drop', (e) => uploadFiles([...e.dataTransfer.files].filter(isSource)));
+drop.addEventListener('drop', (e) => uploadFiles([...e.dataTransfer.files]));
 
 async function uploadFiles(files) {
-  files = files.filter(isSource);
-  if (!files.length) { toast('Please choose PDF or image files.'); return; }
+  const picked = files.length;
+  files = files.filter(isSource);              // keep PDFs + images; ignore other files in a folder
+  const skipped = picked - files.length;
+  if (!files.length) { toast(picked ? 'No PDF or image files in that selection.' : 'Please choose PDF or image files.'); return; }
   $('#u-count').textContent = '…';
-  let done = 0, fail = 0;
+  let done = 0, fail = 0, convd = 0;
   for (const f of files) {
     try {
-      await api('/api/upload', { method: 'POST', headers: { 'X-Filename': encodeURIComponent(f.name) }, body: f });
-      done++;
+      const r = await api('/api/upload', { method: 'POST', headers: { 'X-Filename': encodeURIComponent(f.name) }, body: f });
+      done++; if (r && r.converted) convd++;
     } catch (e) { fail++; log('upload failed: ' + f.name + ' — ' + e.message, 'err'); }
   }
-  toast(`Uploaded ${done} file${done===1?'':'s'}` + (fail ? `, ${fail} failed` : ''));
-  log(`Uploaded ${done} file(s)` + (fail ? `, ${fail} failed` : ''), fail ? 'err' : 'ok');
+  const extra = (convd ? `, ${convd} HEIC→JPG` : '') + (fail ? `, ${fail} failed` : '') + (skipped ? `, ${skipped} skipped` : '');
+  toast(`Uploaded ${done} file${done === 1 ? '' : 's'}` + extra);
+  log(`Uploaded ${done} file(s)` + extra, fail ? 'err' : 'ok');
   await loadSources(); refresh();
 }
 function sourcesSig(rows) { return (rows || []).map((r) => r.kind + '|' + r.name).join('\n'); }
@@ -869,7 +879,7 @@ async function runMaint(b, endpoint, confirmOpts, onOk) {
 $('#btn-clean').addEventListener('click', (e) =>
   runMaint(e.currentTarget, '/api/clean',
     { title: 'Clean All', icon: 'trash', confirmLabel: 'Delete all',
-      message: 'Delete ALL files in output/ and pdfs/? This cannot be undone.' },
+      message: 'Delete ALL files in output/, pdfs/ and images/, AND remove every image from the Gallery (keeps icon.png + app files)? This cannot be undone.' },
     (r) => { log(r.message, 'ok'); toast(r.message); loadSources(); }));
 $('#btn-clear-output').addEventListener('click', (e) =>
   runMaint(e.currentTarget, '/api/clear-output',

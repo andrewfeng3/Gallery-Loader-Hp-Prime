@@ -32,8 +32,9 @@ drag (which macOS blocks from being scripted — see [Limitations](#limitations)
 ## Requirements
 
 - **macOS** (the panel's calculator hand-off uses Finder / `ioreg` / `mdfind`).
-- **Python 3.9+** with [PyMuPDF](https://pymupdf.readthedocs.io/) and
-  [Pillow](https://python-pillow.org/) — installed into a local `.venv`.
+- **Python 3.9+** with [PyMuPDF](https://pymupdf.readthedocs.io/),
+  [Pillow](https://python-pillow.org/), and [pillow-heif](https://github.com/bigcat88/pillow_heif)
+  (for HEIC / HEIF / AVIF) — installed into a local `.venv`.
 - **Node 18+** to run the web panel (no `npm install` — it's dependency-free).
 - **[uv](https://github.com/astral-sh/uv)** for the one-command Python setup (optional but recommended).
 - The **HP Connectivity Kit** in `/Applications` for the final transfer to the calculator.
@@ -52,7 +53,8 @@ make web
 
 Then in the browser:
 
-1. **Add PDFs or images** (step 1) — drag them in or click to choose. Drag rows to set the order.
+1. **Add PDFs or images** (step 1) — drag them in, **Upload Files**, or **Upload Folder**
+   (whole folders, including nested files). Drag rows to set the order.
 2. **Convert → Deploy → Send** (step 2) — one button runs the whole pipeline.
 3. **Drag the color-tagged `Gallery.hpappdir`** onto the HP Prime in the Connectivity Kit to finish.
 
@@ -78,6 +80,11 @@ filesystem work a browser sandbox can't.
     current mode (instant vs. polling) and last-checked time.
 - **Status dashboard** — counts for *to convert → converted → in Gallery*, plus the
   detected Gallery folder, Connectivity Kit state, and whether an HP Prime is on USB.
+- **Flexible uploads** — pick individual **files**, a **whole folder** (nested files
+  included), or drag-and-drop. Accepts PDF and a wide range of images — JPG, PNG,
+  **HEIC / HEIF / AVIF**, TIFF, WebP, BMP, GIF; anything else in a folder is skipped.
+  **HEIC / HEIF / AVIF are transcoded to JPG automatically on upload** (full resolution,
+  camera rotation applied) so everything downstream only deals with standard images.
 - **Per-file thumbnails** — every uploaded file shows a small preview right in the
   list: images render directly, PDFs show their first page (rendered on demand and
   cached). Falls back to a type icon if a preview can't be made.
@@ -91,8 +98,10 @@ filesystem work a browser sandbox can't.
 - **Smart action gating** — actions disable themselves with an explanatory tooltip when
   they can't run yet (e.g. *Send* is disabled until the Kit is installed and images are
   deployed) instead of failing after a click.
-- **Maintenance** (with confirmation) — *Clean All*, *Clear Output*, and *Clean Gallery*
-  (strips images from `Gallery.hpappdir` but keeps `icon.png` and the app files).
+- **Maintenance** (expanded by default for quick access; each action confirms first) —
+  *Clean All* empties `output/`, `pdfs/`, `images/` **and** clears every image from the
+  Gallery; *Clear Output* empties only `output/`; *Clean Gallery* strips images from
+  `Gallery.hpappdir`. All keep `icon.png` and the app files.
 - **Calculator function reference** — every Gallery control mapped to its HP Prime key.
 - **Accessible** — live regions for the log/toasts, keyboard-operable controls, and
   labeled icon buttons.
@@ -116,9 +125,10 @@ Drop files into `pdfs/` and/or `images/`, run the script, get 320×240 JPGs in `
 - **PDF pages** are rendered at a supersampled scale, **auto-cropped** of near-white
   margins, **letterboxed** onto a 320×240 white canvas, then sharpened (LANCZOS
   downscale + a light unsharp pass) for clear type and lines.
-- **Standalone images** are fit to 320×240. The default fill mode is `stretch`
-  (fills the frame edge-to-edge); `cover` (scale + center-crop) and `letterbox`
-  (white bars) are also available.
+- **Standalone images** (JPG, PNG, HEIC/HEIF/AVIF, TIFF, WebP, BMP, GIF) are fit to
+  320×240. The default fill mode is `stretch` (fills the frame edge-to-edge); `cover`
+  (scale + center-crop) and `letterbox` (white bars) are also available. HEIC/HEIF/AVIF
+  require `pillow-heif` (installed by `make install`); without it they're skipped.
 - **Smart filenames** — PDF page titles are mined from the slide's top/centered heading
   to produce compact, ordered names like `p3_Linked_Lists.jpg` (capped at 22 chars).
   Legacy `stem_pNN.jpg` naming is available too.
@@ -159,7 +169,7 @@ near the top of the script.
 ```
 pdf_to_png_pages.py     # the converter
 Makefile                # install / run / web / maintenance targets
-pyproject.toml          # Python project + deps (PyMuPDF, Pillow)
+pyproject.toml          # Python project + deps (PyMuPDF, Pillow, pillow-heif)
 pdfs/                   # drop PDFs here (upload target)
 images/                # drop images here (upload target)
 output/                # converted 320×240 JPGs land here
@@ -193,7 +203,7 @@ gallery-web/
 | GET  | `/api/events` | **SSE** stream: `change`, `convert-start/-progress/-done` |
 | GET  | `/api/detect` | scan for Gallery folders (`?force=1` to re-choose) |
 | POST | `/api/set-root` | `{path}` set + remember the root |
-| POST | `/api/upload` | save a PDF (→ `pdfs/`) or image (→ `images/`), `X-Filename` header |
+| POST | `/api/upload` | save a PDF (→ `pdfs/`) or image (→ `images/`); HEIC/HEIF/AVIF → JPG · `X-Filename` header |
 | GET  | `/api/sources` | list uploaded files in manual order |
 | POST | `/api/reorder` | `{order}` persist the manual file order |
 | POST | `/api/delete-source` | `{name}` delete one uploaded file |
@@ -203,7 +213,8 @@ gallery-web/
 | POST | `/api/deploy` | copy `output/` images into `Gallery.hpappdir` |
 | GET  | `/api/calc-status` | Kit installed/running + HP Prime on USB |
 | POST | `/api/send-to-calc` | open Documents + search; report the color-tagged folder to drag |
-| POST | `/api/clean` · `/api/clear-output` · `/api/clean-gallery` | maintenance |
+| POST | `/api/clean` | empty `output/` + `pdfs/` + `images/` **and** clear Gallery images |
+| POST | `/api/clear-output` · `/api/clean-gallery` | empty `output/` · strip Gallery images |
 
 ---
 

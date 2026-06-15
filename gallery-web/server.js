@@ -27,7 +27,7 @@ const ROOT_FILE = path.join(PROJECT_DIR, '.gallery_root.json');
 
 const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png']);
 // Raster image types accepted as upload sources (converted to 320x240 like PDF pages).
-const SOURCE_IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.bmp', '.gif', '.tif', '.tiff', '.webp']);
+const SOURCE_IMAGE_EXT = new Set(['.jpg', '.jpeg', '.jfif', '.png', '.bmp', '.gif', '.tif', '.tiff', '.webp', '.heic', '.heif', '.avif']);
 // Files the HP Prime app needs in place to identify a Gallery project.
 const REQUIRED_ENTRIES = ['Gallery.hpappdir', 'Gallery.hpp', 'Images', 'LICENSE', 'README.md'];
 // Files clean-gallery preserves inside Gallery.hpappdir.
@@ -302,15 +302,26 @@ function setGalleryRoot(dir) {
 
 //---------------- source thumbnails ----------------
 
-// MIME types for serving uploaded image previews straight from disk.
+// Browser-renderable image types we can serve straight from disk for previews.
 const IMG_MIME = {
-  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif',
-  '.webp': 'image/webp', '.bmp': 'image/bmp', '.tif': 'image/tiff', '.tiff': 'image/tiff',
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.jfif': 'image/jpeg', '.png': 'image/png',
+  '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp',
 };
+// Types most browsers can't render inline → render to a JPEG preview via Python instead.
+const THUMB_RENDER_EXT = new Set(['.pdf', '.heic', '.heif', '.avif', '.tif', '.tiff']);
 // Python that renders a PDF's first page (or an image) down to a small JPEG preview.
 const THUMB_PY = [
   'import sys',
   'from PIL import Image',
+  'try:',
+  '    import pillow_heif',
+  '    pillow_heif.register_heif_opener()',
+  '    try:',
+  '        pillow_heif.register_avif_opener()',
+  '    except Exception:',
+  '        pass',
+  'except Exception:',
+  '    pass',
   'src, dst = sys.argv[1], sys.argv[2]',
   'M = 200',
   "if src.lower().endswith('.pdf'):",
@@ -343,6 +354,35 @@ function ensureThumb(srcPath, dst) {
   thumbJobs.set(dst, job);
   job.then(() => thumbJobs.delete(dst), () => thumbJobs.delete(dst));
   return job;
+}
+
+// HEIC/HEIF/AVIF are converted to JPG at upload time so the rest of the pipeline
+// (thumbnails, Convert, Deploy, the calculator) only ever deals with standard images.
+const HEIC_EXT = new Set(['.heic', '.heif', '.avif']);
+const UPLOAD_CONV_PY = [
+  'import sys',
+  'from PIL import Image, ImageOps',
+  'try:',
+  '    import pillow_heif',
+  '    pillow_heif.register_heif_opener()',
+  '    try:',
+  '        pillow_heif.register_avif_opener()',
+  '    except Exception:',
+  '        pass',
+  'except Exception:',
+  '    pass',
+  'src, dst = sys.argv[1], sys.argv[2]',
+  'im = ImageOps.exif_transpose(Image.open(src)).convert("RGB")',  // respect camera rotation
+  "im.save(dst, 'JPEG', quality=90)",
+].join('\n');
+function convertImageToJpg(srcPath, dstPath) {
+  return new Promise((resolve) => {
+    const py = path.join(PROJECT_DIR, '.venv', 'bin', 'python');
+    if (!fs.existsSync(py)) return resolve(false);          // no venv → caller keeps the original
+    const child = spawn(py, ['-c', UPLOAD_CONV_PY, srcPath, dstPath]);
+    child.on('error', () => resolve(false));
+    child.on('close', (code) => resolve(code === 0 && fs.existsSync(dstPath)));
+  });
 }
 
 //---------------- live push (SSE) + file watching ----------------
@@ -462,32 +502,32 @@ const server = http.createServer(async (req, res) => {
     if (route === '/api/thumb' && req.method === 'GET') {
       const name = path.basename(decodeURIComponent(url.searchParams.get('name') || ''));
       const ext = path.extname(name).toLowerCase();
-      if (ext === '.pdf') {
-        const srcPath = path.join(PDFS_DIR, name);
-        if (!srcPath.startsWith(PDFS_DIR) || !fs.existsSync(srcPath)) { res.writeHead(404); res.end('not found'); return; }
-        let mtime = 0; try { mtime = Math.round(fs.statSync(srcPath).mtimeMs); } catch {}
-        const safe = name.replace(/[^A-Za-z0-9._-]/g, '_');
-        const dst = path.join(THUMBS_DIR, safe + '__' + mtime + '.jpg');
-        // drop stale renders of this same PDF (older mtime) so the cache stays lean
-        try { for (const f of fs.readdirSync(THUMBS_DIR)) if (f.startsWith(safe + '__') && f !== path.basename(dst)) fs.unlinkSync(path.join(THUMBS_DIR, f)); } catch {}
-        const out = await ensureThumb(srcPath, dst);
-        if (!out) { res.writeHead(415); res.end('no thumb'); return; }
-        return fs.readFile(out, (err, data) => {
-          if (err) { res.writeHead(404); res.end('not found'); return; }
-          res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' });
-          res.end(data);
-        });
-      }
-      if (SOURCE_IMAGE_EXT.has(ext)) {
-        const srcPath = path.join(IMG_DIR, name);
-        if (!srcPath.startsWith(IMG_DIR) || !fs.existsSync(srcPath)) { res.writeHead(404); res.end('not found'); return; }
+      if (ext !== '.pdf' && !SOURCE_IMAGE_EXT.has(ext)) { res.writeHead(404); res.end('not found'); return; }
+      const baseDir = ext === '.pdf' ? PDFS_DIR : IMG_DIR;
+      const srcPath = path.join(baseDir, name);
+      if (!srcPath.startsWith(baseDir) || !fs.existsSync(srcPath)) { res.writeHead(404); res.end('not found'); return; }
+
+      // Browser-friendly images stream straight from disk; everything else (PDF/HEIC/TIFF…)
+      // is rendered to a small JPEG via Python and cached.
+      if (!THUMB_RENDER_EXT.has(ext)) {
         return fs.readFile(srcPath, (err, data) => {
           if (err) { res.writeHead(404); res.end('not found'); return; }
           res.writeHead(200, { 'Content-Type': IMG_MIME[ext] || 'image/jpeg', 'Cache-Control': 'no-store' });
           res.end(data);
         });
       }
-      res.writeHead(404); res.end('not found'); return;
+      let mtime = 0; try { mtime = Math.round(fs.statSync(srcPath).mtimeMs); } catch {}
+      const safe = name.replace(/[^A-Za-z0-9._-]/g, '_');
+      const dst = path.join(THUMBS_DIR, safe + '__' + mtime + '.jpg');
+      // drop stale renders of this same source (older mtime) so the cache stays lean
+      try { for (const f of fs.readdirSync(THUMBS_DIR)) if (f.startsWith(safe + '__') && f !== path.basename(dst)) fs.unlinkSync(path.join(THUMBS_DIR, f)); } catch {}
+      const out = await ensureThumb(srcPath, dst);
+      if (!out) { res.writeHead(415); res.end('no thumb'); return; }
+      return fs.readFile(out, (err, data) => {
+        if (err) { res.writeHead(404); res.end('not found'); return; }
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' });
+        res.end(data);
+      });
     }
 
     // ---- auto-detect the Gallery project folder ----
@@ -518,18 +558,35 @@ const server = http.createServer(async (req, res) => {
     if (route === '/api/upload' && req.method === 'POST') {
       const name = safeName(decodeURIComponent(req.headers['x-filename'] || ''));
       const ext = path.extname(name).toLowerCase();
-      let dest;
-      if (ext === '.pdf') dest = PDFS_DIR;
-      else if (SOURCE_IMAGE_EXT.has(ext)) dest = IMG_DIR;
-      else return sendJSON(res, 400, { error: 'Only PDF or image (JPG/PNG…) files are accepted: ' + name });
+      if (ext !== '.pdf' && !SOURCE_IMAGE_EXT.has(ext)) {
+        return sendJSON(res, 400, { error: 'Only PDF or image (JPG/PNG/HEIC…) files are accepted: ' + name });
+      }
       const buf = await readBody(req);
-      fs.writeFileSync(path.join(dest, name), buf);
-      return sendJSON(res, 200, {
-        saved: name,
-        kind: ext === '.pdf' ? 'pdf' : 'image',
-        pdfsCount: listPdfs(PDFS_DIR).length,
-        imagesCount: listSrcImages(IMG_DIR).length,
-      });
+      const counts = () => ({ pdfsCount: listPdfs(PDFS_DIR).length, imagesCount: listSrcImages(IMG_DIR).length });
+
+      if (ext === '.pdf') {
+        fs.writeFileSync(path.join(PDFS_DIR, name), buf);
+        return sendJSON(res, 200, { saved: name, kind: 'pdf', ...counts() });
+      }
+
+      // HEIC/HEIF/AVIF: transcode to JPG on the way in so everything downstream is standard.
+      if (HEIC_EXT.has(ext)) {
+        const stem = name.slice(0, -ext.length) || 'image';
+        const tmp = path.join(os.tmpdir(), 'gw-upload-' + Date.now() + '-' + Math.random().toString(36).slice(2) + ext);
+        fs.writeFileSync(tmp, buf);
+        const dst = path.join(IMG_DIR, stem + '.jpg');
+        const ok = await convertImageToJpg(tmp, dst);
+        try { fs.unlinkSync(tmp); } catch {}
+        if (ok) {
+          return sendJSON(res, 200, { saved: stem + '.jpg', from: name, kind: 'image', converted: true, ...counts() });
+        }
+        // conversion unavailable/failed — keep the original so nothing is lost (Convert can still handle it)
+        fs.writeFileSync(path.join(IMG_DIR, name), buf);
+        return sendJSON(res, 200, { saved: name, kind: 'image', converted: false, ...counts() });
+      }
+
+      fs.writeFileSync(path.join(IMG_DIR, name), buf);
+      return sendJSON(res, 200, { saved: name, kind: 'image', ...counts() });
     }
 
     // ---- list uploaded sources (PDFs + images), in the saved/manual order ----
@@ -728,7 +785,20 @@ const server = http.createServer(async (req, res) => {
       resetDir(PDFS_DIR);
       resetDir(IMG_DIR);
       saveOrder([]);
-      return sendJSON(res, 200, { ok: true, message: 'Reset output/, pdfs/ and images/ to empty.' });
+      // Also strip every image from the Gallery app folder (keep icon.png + the app files).
+      let galleryRemoved = 0;
+      const root = ensureGalleryRoot();
+      const hpappdir = root ? path.join(root, 'Gallery.hpappdir') : null;
+      if (hpappdir && isDir(hpappdir)) {
+        for (const entry of fs.readdirSync(hpappdir)) {
+          if (GALLERY_KEEP.has(entry)) continue;
+          try { fs.rmSync(path.join(hpappdir, entry), { recursive: true, force: true }); galleryRemoved++; } catch { /* ignore */ }
+        }
+      }
+      const tail = hpappdir && isDir(hpappdir)
+        ? ` and removed ${galleryRemoved} image(s) from the Gallery`
+        : ' (no Gallery folder detected to clean)';
+      return sendJSON(res, 200, { ok: true, galleryRemoved, message: `Reset output/, pdfs/ and images/${tail}.` });
     }
 
     // ---- clear-output: rm -rf output/, recreate empty ----
