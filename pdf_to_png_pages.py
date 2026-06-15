@@ -40,6 +40,19 @@ except ModuleNotFoundError:
     )
     raise SystemExit(1) from None
 
+# Enable HEIC/HEIF/AVIF input in Pillow when pillow-heif is installed (optional).
+# Without it, those uploads are simply skipped instead of breaking the whole run.
+try:
+    import pillow_heif
+
+    pillow_heif.register_heif_opener()
+    try:
+        pillow_heif.register_avif_opener()
+    except Exception:  # noqa: BLE001 - older pillow-heif lacks AVIF; HEIC/HEIF still work
+        pass
+except Exception:  # noqa: BLE001 - HEIC just won't convert; other formats unaffected
+    pass
+
 PDF_DIR = BASE / "pdfs"
 IMG_DIR = BASE / "images"
 OUT_DIR = BASE / "output"
@@ -48,7 +61,7 @@ ORDER_FILE = BASE / ".source_order.json"
 GALLERY_HPAPPDIR = Path("/Users/deviousprius/Documents/Gallery-main/Gallery.hpappdir")
 
 # Raster image inputs handled alongside PDFs (converted to the same 320x240 schema).
-IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".tif", ".tiff", ".webp"}
+IMAGE_EXTS = {".jpg", ".jpeg", ".jfif", ".png", ".bmp", ".gif", ".tif", ".tiff", ".webp", ".heic", ".heif", ".avif"}
 
 WIDTH = 320
 HEIGHT = 240

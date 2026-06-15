@@ -1,0 +1,15 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Working directories (recreated at runtime)
+output/
+pdfs/
+images/
+.thumbs/
+gallery-web/uploads/
+
+# Runtime state remembered by the web panel
+.gallery_root.json
+.source_order.json
