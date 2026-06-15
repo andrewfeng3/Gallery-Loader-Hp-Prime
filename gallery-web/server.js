@@ -20,7 +20,10 @@ const PROJECT_DIR = path.resolve(SERVER_DIR, '..');      // .../pdfconverted
 const OUTPUT_DIR = path.join(PROJECT_DIR, 'output');     // converted slide jpgs
 const PDFS_DIR = path.join(PROJECT_DIR, 'pdfs');         // source PDFs (upload target)
 const IMG_DIR = path.join(PROJECT_DIR, 'images');        // source images (upload target)
+const THUMBS_DIR = path.join(PROJECT_DIR, '.thumbs');    // cached PDF first-page previews
 const PUBLIC_DIR = path.join(SERVER_DIR, 'public');
+// Remembers the user's chosen / last-detected Gallery root across restarts.
+const ROOT_FILE = path.join(PROJECT_DIR, '.gallery_root.json');
 
 const IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png']);
 // Raster image types accepted as upload sources (converted to 320x240 like PDF pages).
@@ -34,9 +37,13 @@ const GALLERY_KEEP = new Set(['Gallery.hpapp', 'Gallery.hpappnote', 'Gallery.hpa
 let galleryRoot = null;
 // True while pdf_to_png_pages.py is running, so we don't launch two at once.
 let converting = false;
+// Connected Server-Sent-Events clients (the browser panels) for live push updates.
+const sseClients = new Set();
 
 fs.mkdirSync(PDFS_DIR, { recursive: true });
 fs.mkdirSync(IMG_DIR, { recursive: true });
+fs.mkdirSync(OUTPUT_DIR, { recursive: true });
+fs.mkdirSync(THUMBS_DIR, { recursive: true });
 
 //---------------- helpers ----------------
 
@@ -151,7 +158,7 @@ function detectRoots() {
 function ensureGalleryRoot() {
   if (galleryRoot && isDir(galleryRoot)) return galleryRoot;
   const matches = detectRoots();
-  if (matches.length) galleryRoot = matches[0].path;
+  if (matches.length) setGalleryRoot(matches[0].path);
   return galleryRoot;
 }
 
@@ -272,6 +279,121 @@ function deployInto(hpappdir, files) {
   return { copied, skipped };
 }
 
+//---------------- persisted root ----------------
+
+// Remember the chosen Gallery root so a manual pick survives restarts.
+function saveRoot(dir) {
+  try { fs.writeFileSync(ROOT_FILE, JSON.stringify({ path: dir }, null, 2)); } catch {}
+}
+function loadSavedRoot() {
+  try {
+    const o = JSON.parse(fs.readFileSync(ROOT_FILE, 'utf8'));
+    if (o && typeof o.path === 'string' && isDir(o.path)) return o.path;
+  } catch {}
+  return null;
+}
+// Set the active root, persist it, and re-point the hpappdir watcher.
+function setGalleryRoot(dir) {
+  galleryRoot = dir;
+  if (dir) saveRoot(dir);
+  watchHpapp();
+  return dir;
+}
+
+//---------------- source thumbnails ----------------
+
+// MIME types for serving uploaded image previews straight from disk.
+const IMG_MIME = {
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif',
+  '.webp': 'image/webp', '.bmp': 'image/bmp', '.tif': 'image/tiff', '.tiff': 'image/tiff',
+};
+// Python that renders a PDF's first page (or an image) down to a small JPEG preview.
+const THUMB_PY = [
+  'import sys',
+  'from PIL import Image',
+  'src, dst = sys.argv[1], sys.argv[2]',
+  'M = 200',
+  "if src.lower().endswith('.pdf'):",
+  '    import fitz',
+  '    page = fitz.open(src)[0]',
+  '    r = page.rect',
+  '    s = M / (max(r.width, r.height) or 1)',
+  '    pix = page.get_pixmap(matrix=fitz.Matrix(s, s), alpha=False)',
+  "    im = Image.frombytes('RGB', (pix.width, pix.height), pix.samples)",
+  'else:',
+  "    im = Image.open(src).convert('RGB')",
+  'im.thumbnail((M, M))',
+  "im.save(dst, 'JPEG', quality=82)",
+].join('\n');
+
+const thumbJobs = new Map(); // dst -> in-flight render promise (coalesce duplicate requests)
+function renderThumb(srcPath, dst) {
+  return new Promise((resolve) => {
+    const py = path.join(PROJECT_DIR, '.venv', 'bin', 'python');
+    if (!fs.existsSync(py)) return resolve(null);          // no venv → client falls back to an icon
+    const child = spawn(py, ['-c', THUMB_PY, srcPath, dst]);
+    child.on('error', () => resolve(null));
+    child.on('close', (code) => resolve(code === 0 && fs.existsSync(dst) ? dst : null));
+  });
+}
+function ensureThumb(srcPath, dst) {
+  if (fs.existsSync(dst)) return Promise.resolve(dst);
+  if (thumbJobs.has(dst)) return thumbJobs.get(dst);
+  const job = renderThumb(srcPath, dst);
+  thumbJobs.set(dst, job);
+  job.then(() => thumbJobs.delete(dst), () => thumbJobs.delete(dst));
+  return job;
+}
+
+//---------------- live push (SSE) + file watching ----------------
+
+function sseSend(client, event, data) {
+  try {
+    client.write('event: ' + event + '\n');
+    client.write('data: ' + JSON.stringify(data || {}) + '\n\n');
+  } catch {}
+}
+function broadcast(event, data) {
+  for (const c of sseClients) sseSend(c, event, data);
+}
+
+// Coalesce a burst of filesystem events into a single "things changed" push.
+let changeTimer = null;
+let pendingSource = null;
+function notifyChange(source) {
+  pendingSource = source;
+  if (changeTimer) return;
+  changeTimer = setTimeout(() => {
+    changeTimer = null;
+    broadcast('change', { source: pendingSource });
+  }, 250);
+}
+
+function watchSafe(dir, label) {
+  try { fs.mkdirSync(dir, { recursive: true }); } catch {}
+  try { return fs.watch(dir, () => notifyChange(label)); } catch { return null; }
+}
+
+// Re-point the watcher at the current root's Gallery.hpappdir when the root changes.
+let hpappWatcher = null;
+let hpappWatched = null;
+function watchHpapp() {
+  const dir = galleryRoot ? path.join(galleryRoot, 'Gallery.hpappdir') : null;
+  if (dir === hpappWatched) return;
+  if (hpappWatcher) { try { hpappWatcher.close(); } catch {} hpappWatcher = null; }
+  hpappWatched = dir;
+  if (dir && isDir(dir)) {
+    try { hpappWatcher = fs.watch(dir, () => notifyChange('gallery')); } catch {}
+  }
+}
+
+function startWatchers() {
+  watchSafe(PDFS_DIR, 'pdfs');
+  watchSafe(IMG_DIR, 'images');
+  watchSafe(OUTPUT_DIR, 'output');
+  watchHpapp();
+}
+
 //---------------- routes ----------------
 
 const STATIC_TYPES = {
@@ -320,10 +442,63 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    // ---- live push stream: the panel subscribes and re-syncs on change ----
+    if (route === '/api/events' && req.method === 'GET') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-store',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      res.write('retry: 3000\n\n');
+      sseClients.add(res);
+      sseSend(res, 'hello', { ok: true });
+      const keepAlive = setInterval(() => { try { res.write(': ping\n\n'); } catch {} }, 25000);
+      req.on('close', () => { clearInterval(keepAlive); sseClients.delete(res); });
+      return; // keep the connection open
+    }
+
+    // ---- thumbnail preview of an uploaded source (PDF first page, or the image itself) ----
+    if (route === '/api/thumb' && req.method === 'GET') {
+      const name = path.basename(decodeURIComponent(url.searchParams.get('name') || ''));
+      const ext = path.extname(name).toLowerCase();
+      if (ext === '.pdf') {
+        const srcPath = path.join(PDFS_DIR, name);
+        if (!srcPath.startsWith(PDFS_DIR) || !fs.existsSync(srcPath)) { res.writeHead(404); res.end('not found'); return; }
+        let mtime = 0; try { mtime = Math.round(fs.statSync(srcPath).mtimeMs); } catch {}
+        const safe = name.replace(/[^A-Za-z0-9._-]/g, '_');
+        const dst = path.join(THUMBS_DIR, safe + '__' + mtime + '.jpg');
+        // drop stale renders of this same PDF (older mtime) so the cache stays lean
+        try { for (const f of fs.readdirSync(THUMBS_DIR)) if (f.startsWith(safe + '__') && f !== path.basename(dst)) fs.unlinkSync(path.join(THUMBS_DIR, f)); } catch {}
+        const out = await ensureThumb(srcPath, dst);
+        if (!out) { res.writeHead(415); res.end('no thumb'); return; }
+        return fs.readFile(out, (err, data) => {
+          if (err) { res.writeHead(404); res.end('not found'); return; }
+          res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' });
+          res.end(data);
+        });
+      }
+      if (SOURCE_IMAGE_EXT.has(ext)) {
+        const srcPath = path.join(IMG_DIR, name);
+        if (!srcPath.startsWith(IMG_DIR) || !fs.existsSync(srcPath)) { res.writeHead(404); res.end('not found'); return; }
+        return fs.readFile(srcPath, (err, data) => {
+          if (err) { res.writeHead(404); res.end('not found'); return; }
+          res.writeHead(200, { 'Content-Type': IMG_MIME[ext] || 'image/jpeg', 'Cache-Control': 'no-store' });
+          res.end(data);
+        });
+      }
+      res.writeHead(404); res.end('not found'); return;
+    }
+
     // ---- auto-detect the Gallery project folder ----
     if (route === '/api/detect' && req.method === 'GET') {
+      // Auto-sync passes no flag and keeps a still-valid current/manual pick;
+      // the "Detect Gallery" button passes ?force=1 to actively re-choose the best match.
+      const force = url.searchParams.get('force');
       const matches = detectRoots();
-      if (matches.length) galleryRoot = matches[0].path;
+      const inMatches = galleryRoot && isDir(galleryRoot) && matches.some((m) => m.path === galleryRoot);
+      if (matches.length && (force || !inMatches)) setGalleryRoot(matches[0].path);
+      else watchHpapp();
       return sendJSON(res, 200, {
         matches: matches.map((m) => rootInfo(m.path)),
         selected: galleryRoot ? rootInfo(galleryRoot) : null,
@@ -335,7 +510,7 @@ const server = http.createServer(async (req, res) => {
       const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
       const dir = path.resolve(String(body.path || ''));
       if (!isDir(dir)) return sendJSON(res, 400, { error: 'Not a directory: ' + dir });
-      galleryRoot = dir;
+      setGalleryRoot(dir);
       return sendJSON(res, 200, { selected: rootInfo(dir) });
     }
 
@@ -410,10 +585,25 @@ const server = http.createServer(async (req, res) => {
 
       converting = true;
       const startedAt = Date.now();
+      broadcast('convert-start', {});
       const child = spawn(py, [script], { cwd: PROJECT_DIR });
       let buf = '';
+      let lineBuf = '';
+      let pages = 0;
       const grab = (d) => { buf += d.toString(); if (buf.length > 20000) buf = buf.slice(-20000); };
-      child.stdout.on('data', grab);
+      // The converter prints one output path per page/image — count them and push live progress.
+      child.stdout.on('data', (d) => {
+        grab(d);
+        lineBuf += d.toString();
+        const parts = lineBuf.split('\n');
+        lineBuf = parts.pop();
+        for (const ln of parts) {
+          if (ln.trim().toLowerCase().endsWith('.jpg')) {
+            pages++;
+            broadcast('convert-progress', { count: pages, name: path.basename(ln.trim()) });
+          }
+        }
+      });
       child.stderr.on('data', grab);
 
       let done = false;
@@ -422,12 +612,14 @@ const server = http.createServer(async (req, res) => {
         done = true; converting = false;
         const seconds = Math.round((Date.now() - startedAt) / 100) / 10;
         const tail = buf.trim().split('\n').slice(-12).join('\n');
+        const outputCount = listImages(OUTPUT_DIR).length;
+        broadcast('convert-done', { ok: code === 0 && !errMsg, outputCount, seconds });
         if (errMsg) return sendJSON(res, 500, { ok: false, error: errMsg, log: tail });
         sendJSON(res, code === 0 ? 200 : 500, {
           ok: code === 0,
           code,
           seconds,
-          outputCount: listImages(OUTPUT_DIR).length,
+          outputCount,
           log: tail,
         });
       };
@@ -596,6 +788,13 @@ const server = http.createServer(async (req, res) => {
     sendJSON(res, 500, { error: String(err && err.message || err) });
   }
 });
+
+// Restore the last chosen Gallery root (if still valid), then watch folders for live push.
+{
+  const saved = loadSavedRoot();
+  if (saved) galleryRoot = saved;
+}
+startWatchers();
 
 server.listen(PORT, () => {
   console.log('\n  Gallery Web Control Panel');

@@ -116,6 +116,8 @@
   .pill.bad { color: var(--warn); border-color: rgba(247,185,89,.4); background: rgba(247,185,89,.08); }
   .pill.warn { color: var(--warn); border-color: rgba(247,185,89,.4); background: rgba(247,185,89,.08); }
   .pill .ledot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .pill.live .ledot { animation: livepulse 1.5s ease-in-out infinite; }
+  @keyframes livepulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: .25; transform: scale(.7); } }
 
   .path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px;
           background: #0c111b; border: 1px solid var(--line); border-radius: 8px; padding: 8px 11px;
@@ -212,6 +214,25 @@
           border-top-color:#fff; border-radius:50%; animation: sp .7s linear infinite; }
   @keyframes sp { to { transform: rotate(360deg); } }
 
+  /* Per-file thumbnail in the upload list */
+  .pdflist .row .rthumb { width: 46px; height: 35px; border-radius: 6px; overflow: hidden; flex: 0 0 auto;
+          background: #06101f; border: 1px solid var(--line); display: grid; place-items: center; }
+  .pdflist .row .rthumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .pdflist .row .rthumb .ph { color: var(--muted); display: grid; place-items: center; width: 100%; height: 100%; }
+  .pdflist .row .rthumb .ph .i { width: 16px; height: 16px; }
+
+  /* Sticky one-click action bar */
+  .sticky-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 900; display: flex; justify-content: center;
+                padding: 12px 22px; background: linear-gradient(180deg, rgba(11,14,20,0), rgba(11,14,20,.92) 38%);
+                transform: translateY(150%); transition: transform .22s ease; pointer-events: none; }
+  .sticky-bar.show { transform: translateY(0); pointer-events: auto; }
+  .sticky-bar .inner { display: flex; gap: 14px; align-items: center; justify-content: space-between;
+                background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
+                padding: 9px 9px 9px 16px; max-width: 940px; width: 100%; }
+  .sticky-bar .lbl { font-size: 13px; color: var(--muted); }
+  .sticky-bar .lbl b { color: var(--txt); }
+  @media (max-width: 560px){ .sticky-bar .lbl { display: none; } .sticky-bar .inner { justify-content: center; } }
+
   /* Confirm modal */
   .modal-overlay { position: fixed; inset: 0; background: rgba(5,8,14,.62); backdrop-filter: blur(3px);
           display: none; align-items: center; justify-content: center; z-index: 1000; }
@@ -307,9 +328,10 @@
         <div class="meta-row"><svg class="i"><use href="#i-folder"/></svg> Folder <span class="v"><span id="s-root" class="pill bad">—</span></span></div>
         <div class="meta-row"><svg class="i"><use href="#i-monitor"/></svg> Connectivity Kit <span class="v"><span id="c-kit" class="pill">…</span></span></div>
         <div class="meta-row"><svg class="i"><use href="#i-calc"/></svg> Calculator <span class="v"><span id="c-calc" class="pill">…</span></span></div>
+        <div class="meta-row"><svg class="i"><use href="#i-refresh"/></svg> Auto-refresh <span class="v"><span id="live-pill" class="pill ok live" title="Watching for changes…"><span class="ledot"></span> live · every 3s</span></span></div>
         <div class="meta-row meta-btns">
-          <button class="btn ghost" id="btn-detect"><svg class="i"><use href="#i-search"/></svg> Auto-Detect</button>
-          <button class="btn ghost" id="btn-recheck"><svg class="i"><use href="#i-refresh"/></svg> Re-check</button>
+          <button class="btn ghost" id="btn-detect"><svg class="i"><use href="#i-search"/></svg> Detect Gallery</button>
+          <button class="btn ghost" id="btn-recheck"><svg class="i"><use href="#i-refresh"/></svg> Refresh now</button>
         </div>
       </div>
     </div>
@@ -398,7 +420,7 @@
   <!-- ACTIVITY LOG -->
   <details class="fold" open>
     <summary><svg class="i"><use href="#i-list"/></svg> Activity log <svg class="i chev"><use href="#i-arrow"/></svg></summary>
-    <div class="fold-body"><div id="log"></div></div>
+    <div class="fold-body"><div id="log" role="log" aria-live="polite" aria-label="Activity log"></div></div>
   </details>
 
   <!-- FUNCTIONS -->
@@ -415,7 +437,14 @@
   </footer>
 </div>
 
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<div class="sticky-bar" id="sticky-bar" aria-hidden="true">
+  <div class="inner">
+    <span class="lbl"><b>Ready to send?</b> Convert → Deploy → open Finder, in one click.</span>
+    <button class="btn good" id="btn-pipeline-sticky"><svg class="i"><use href="#i-rocket"/></svg> Convert → Deploy → Send</button>
+  </div>
+</div>
 
 <div class="modal-overlay" id="modal-overlay">
   <div class="modal" role="dialog" aria-modal="true">
@@ -431,6 +460,14 @@
 <script>
 const $ = (s) => document.querySelector(s);
 const svg = (name, extra = '') => `<svg class="i ${extra}" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
+const POLL_MS = 3000;            // safety-net poll (covers calc/USB which can't be file-watched)
+let pipelineRunning = false;     // pause auto-sync while the one-click pipeline runs
+let advConverting = false;       // true while the Advanced "Convert" button runs
+let lastSourcesSig = null;       // signature of the rendered file list (skip rebuild if unchanged)
+let lastStatus = null, lastCalc = null;  // latest /api/status + /api/calc-status payloads
+let liveMode = 'poll';           // 'push' once the SSE stream connects, else 'poll'
+let syncInFlight = null;         // coalesces overlapping auto/manual refreshes into one pass
+const uiBusy = () => pipelineRunning || advConverting;
 const api = async (path, opts) => {
   const r = await fetch(path, opts);
   const j = await r.json().catch(() => ({}));
@@ -452,6 +489,7 @@ const TAG_DOT = { Red:'#ff5b56', Orange:'#ff9f2e', Yellow:'#ffd60a', Green:'#34c
 async function refresh() {
   try {
     const s = await api('/api/status');
+    lastStatus = s;
     $('#s-output').textContent = s.outputCount;
     $('#s-pdfs').textContent = s.sourcesCount;
     const parts = [];
@@ -472,6 +510,7 @@ async function loadCalcStatus() {
   const kit = $('#c-kit'), calc = $('#c-calc');
   try {
     const s = await api('/api/calc-status');
+    lastCalc = s;
     if (!s.kitInstalled) { kit.innerHTML = pillDot() + 'not installed'; kit.className = 'pill bad'; }
     else if (s.kitRunning) { kit.innerHTML = pillDot() + 'running'; kit.className = 'pill ok'; }
     else { kit.innerHTML = pillDot() + 'closed'; kit.className = 'pill warn'; }
@@ -479,10 +518,81 @@ async function loadCalcStatus() {
     else { calc.innerHTML = pillDot() + 'none on USB'; calc.className = 'pill warn'; }
   } catch (e) { kit.textContent = calc.textContent = 'unknown'; }
 }
+// Render the detect panel (path + per-file checks). Used by both the manual
+// "Detect now" button and the automatic background sync.
+function renderDetect(r) {
+  const out = $('#detect-out'); out.style.display = 'block';
+  if (!r || !r.selected) {
+    $('#detect-path').textContent = 'No Gallery folder found in Documents, Desktop or Downloads.';
+    $('#detect-checks').innerHTML = '';
+    return;
+  }
+  const sel = r.selected;
+  $('#detect-path').textContent = sel.path + (r.matches.length > 1 ? '   (' + r.matches.length + ' candidates)' : '');
+  $('#detect-checks').innerHTML = Object.entries(sel.checks).map(([k, v]) =>
+    `<span class="check ${v ? 'on' : 'off'}">${svg(v ? 'check' : 'x')} ${k}</span>`).join('');
+}
+function paintLive(ok = true) {
+  const p = $('#live-pill'); if (!p) return;
+  p.className = 'pill live ' + (ok ? 'ok' : 'warn');
+  p.innerHTML = '<span class="ledot"></span> ' + (liveMode === 'push' ? 'live · instant' : 'live · 3s');
+  const t = new Date().toLocaleTimeString();
+  p.title = (ok ? 'Auto-updating' : 'Reconnecting') + (liveMode === 'push' ? ' (push)' : ' (polling)') + ' · last check ' + t;
+}
+function setLiveMode(m) { liveMode = m; paintLive(true); }
+
+// Enable/disable an action button from current state, with a tooltip explaining why.
+// Skips any button mid-operation (it shows a spinner) so a poll never re-enables a running action.
+function setBtn(sel, disabled, reason) {
+  const b = $(sel); if (!b || b.querySelector('.spin')) return;
+  b.disabled = !!disabled;
+  if (disabled && reason) b.title = reason; else b.removeAttribute('title');
+}
+function updateActions() {
+  const s = lastStatus || {}, c = lastCalc || {};
+  const out = s.outputCount || 0;
+  const src = s.sourcesCount || 0;
+  const deployed = s.gallery ? s.gallery.hpappdirImages : 0;
+  setBtn('#btn-convert', src === 0, 'Upload a PDF or image first');
+  setBtn('#btn-deploy', out === 0, 'Nothing in output/ yet — run Convert first');
+  setBtn('#btn-send', !c.kitInstalled
+    ? 'HP Connectivity Kit is not installed in /Applications'
+    : (deployed === 0 ? 'No images in the Gallery folder yet — Deploy first' : ''));
+}
+
+// Render the converted-output thumbnail grid (skips rebuild when nothing changed).
+// Live conversion progress (pushed over SSE while pdf_to_png_pages.py runs).
+function onConvertProgress(d) {
+  const sub = `${d.count} image${d.count === 1 ? '' : 's'}…`;
+  const step = $('#step-convert');
+  if (step && step.classList.contains('active')) setStep('convert', 'active', sub);
+  else if (!uiBusy()) setStep('convert', 'active', sub);
+  const stx = $('#convert-status');
+  if (stx && (advConverting || !uiBusy())) stx.textContent = 'Converting… ' + d.count;
+}
+function onConvertDone(d) {
+  if (!uiBusy()) setStep('convert', 'done', d.outputCount != null ? d.outputCount + ' images' : 'done');
+}
+
+// One pass over everything the panel watches. Coalesces concurrent callers so a
+// slow ioreg/detect can't stack up, and stays out of the way during drag/pipeline.
+function syncAll(opts = {}) {
+  if (syncInFlight) return syncInFlight;
+  if (pipelineRunning && !opts.force) return Promise.resolve();
+  syncInFlight = (async () => {
+    let ok = true;
+    try { renderDetect(await api('/api/detect')); } catch { ok = false; }
+    try { await Promise.all([refresh(), loadCalcStatus(), loadSources(opts)]); }
+    catch { ok = false; }
+    if (!uiBusy()) updateActions();
+    paintLive(ok);
+  })().finally(() => { syncInFlight = null; });
+  return syncInFlight;
+}
 $('#btn-recheck').addEventListener('click', async (e) => {
   const b = e.currentTarget; b.disabled = true; b.innerHTML = '<span class="spin"></span> Checking…';
-  try { try { await api('/api/detect'); } catch {} await Promise.all([refresh(), loadCalcStatus(), loadSources()]); toast('Re-checked'); }
-  finally { b.disabled = false; b.innerHTML = svg('refresh') + ' Re-check'; }
+  try { await syncAll({ force: true }); toast('Re-checked'); }
+  finally { b.disabled = false; b.innerHTML = svg('refresh') + ' Refresh now'; }
 });
 
 // ---- upload (PDFs -> pdfs/, images -> images/) ----
@@ -511,17 +621,22 @@ async function uploadFiles(files) {
   log(`Uploaded ${done} file(s)` + (fail ? `, ${fail} failed` : ''), fail ? 'err' : 'ok');
   await loadSources(); refresh();
 }
-async function loadSources() {
+function sourcesSig(rows) { return (rows || []).map((r) => r.kind + '|' + r.name).join('\n'); }
+async function loadSources({ force = false } = {}) {
+  if (dragRow && !force) return;                  // never rebuild the list mid-drag
   const r = await api('/api/sources');
   const rows = r.files || []; // ordered: manual order, then upload time for new files
+  const sig = sourcesSig(rows);
+  if (!force && sig === lastSourcesSig) return;    // unchanged → skip rebuild (no flicker)
+  lastSourcesSig = sig;
   $('#u-count').textContent = rows.length;
   $('#pdflist').innerHTML = rows.length
     ? rows.map(({ name, kind }, i) => `<div class="row" draggable="true" data-name="${encodeURIComponent(name)}">` +
         `<span class="grip" title="Drag to reorder">${svg('grip')}</span>` +
         `<span class="num2">${i + 1}</span>` +
-        `<span class="ic">${svg(kind === 'pdf' ? 'file' : 'image')}</span>` +
+        `<span class="rthumb"><span class="ph">${svg(kind === 'pdf' ? 'file' : 'image')}</span><img loading="lazy" src="/api/thumb?name=${encodeURIComponent(name)}" alt="" onerror="this.remove()"></span>` +
         `<span class="nm">${name}</span>` +
-        `<span class="x" data-src="${encodeURIComponent(name)}" title="Remove ${name}">${svg('x')}</span></div>`).join('')
+        `<span class="x" role="button" tabindex="0" data-src="${encodeURIComponent(name)}" title="Remove ${name}" aria-label="Remove ${name}">${svg('x')}</span></div>`).join('')
     : '<div class="empty">No PDFs or images uploaded yet.</div>';
 }
 const pdflist = $('#pdflist');
@@ -532,6 +647,10 @@ pdflist.addEventListener('click', async (e) => {
     await api('/api/delete-source', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
     toast(`Removed ${name}`); loadSources(); refresh();
   } catch (err) { toast('Remove failed: ' + err.message); }
+});
+pdflist.addEventListener('keydown', (e) => {
+  const x = e.target.closest && e.target.closest('.x');
+  if (x && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); x.click(); }
 });
 
 // ---- drag-to-reorder (persists order; converter + gallery numbering follow it) ----
@@ -566,8 +685,8 @@ pdflist.addEventListener('dragend', async () => {
   dragRow.classList.remove('dragging'); dragRow = null;
   renumber();
   const order = [...pdflist.querySelectorAll('.row')].map(r => decodeURIComponent(r.dataset.name));
-  try { await api('/api/reorder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ order }) }); toast('Order saved'); refresh(); }
-  catch (err) { toast('Reorder failed: ' + err.message); loadSources(); }
+  try { const rr = await api('/api/reorder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ order }) }); lastSourcesSig = sourcesSig(rr.files || []); toast('Order saved'); refresh(); }
+  catch (err) { toast('Reorder failed: ' + err.message); loadSources({ force: true }); }
 });
 
 // ---- centered confirm modal ----
@@ -645,11 +764,12 @@ function showErrNote(msg) {
 $('#btn-reset').addEventListener('click', async (e) => {
   const b = e.currentTarget; b.disabled = true;
   resetSteps();
-  try { try { await api('/api/detect'); } catch {} await Promise.all([refresh(), loadCalcStatus(), loadSources()]); toast('Reset — re-checked for new files'); }
+  try { await syncAll({ force: true }); toast('Reset — re-checked for new files'); }
   finally { b.disabled = false; }
 });
 $('#btn-pipeline').addEventListener('click', async (e) => {
   const b = e.currentTarget; const orig = b.innerHTML; b.disabled = true;
+  pipelineRunning = true;
   resetSteps();
   try {
     const st = await api('/api/status');
@@ -678,26 +798,27 @@ $('#btn-pipeline').addEventListener('click', async (e) => {
     showSendNote(s);
     log(`Send ready — drag ${s.tagColor ? s.tagColor + '-tagged' : 'tagged'} folder → HP Prime`, 'ok');
     toast(s.tagColor ? `Drag the ${s.tagColor}-dotted folder onto the HP Prime` : 'Folder ready — drag it onto the HP Prime');
-    refresh(); loadSources(); loadCalcStatus();
+    refresh(); loadSources(); loadCalcStatus(); updateActions();
   } catch (err) {
     ['convert','deploy','send'].forEach(n => { const el = $('#step-' + n); if (el.classList.contains('active')) setStep(n, 'err'); });
     showErrNote(err.message);
     log('Pipeline failed: ' + err.message, 'err');
     toast('Stopped: ' + err.message);
-  } finally { b.disabled = false; b.innerHTML = orig; }
+  } finally { b.disabled = false; b.innerHTML = orig; pipelineRunning = false; }
 });
 
 // ---- individual steps (Advanced) ----
 $('#btn-convert').addEventListener('click', async (e) => {
   const b = e.currentTarget; const orig = b.innerHTML; const stx = $('#convert-status');
   b.disabled = true; b.innerHTML = '<span class="spin"></span> Converting…'; stx.textContent = 'Running…';
+  advConverting = true;
   try {
     const r = await api('/api/convert', { method: 'POST' });
     log(`Converted in ${r.seconds}s → ${r.outputCount} images`, 'ok');
     stx.textContent = `Done · ${r.outputCount} images`;
     toast(`Converted → ${r.outputCount} images`); refresh();
   } catch (err) { log('Convert failed: ' + err.message, 'err'); stx.textContent = 'Failed'; toast('Convert failed: ' + err.message); }
-  finally { b.disabled = false; b.innerHTML = orig; }
+  finally { b.disabled = false; b.innerHTML = orig; advConverting = false; }
 });
 $('#btn-deploy').addEventListener('click', async (e) => {
   const b = e.currentTarget; const orig = b.innerHTML;
@@ -728,21 +849,13 @@ $('#btn-send').addEventListener('click', async (e) => {
 $('#btn-detect').addEventListener('click', async (e) => {
   const b = e.currentTarget; b.disabled = true; b.innerHTML = '<span class="spin"></span> Scanning…';
   try {
-    const r = await api('/api/detect');
-    const out = $('#detect-out'); out.style.display = 'block';
-    if (!r.selected) {
-      $('#detect-path').textContent = 'No Gallery folder found in Documents, Desktop or Downloads.';
-      $('#detect-checks').innerHTML = ''; toast('No Gallery folder detected.');
-    } else {
-      const sel = r.selected;
-      $('#detect-path').textContent = sel.path + (r.matches.length > 1 ? '   (' + r.matches.length + ' candidates)' : '');
-      $('#detect-checks').innerHTML = Object.entries(sel.checks).map(([k, v]) =>
-        `<span class="check ${v ? 'on' : 'off'}">${svg(v ? 'check' : 'x')} ${k}</span>`).join('');
-      toast('Detected: ' + sel.path.split('/').slice(-1)[0]);
-    }
-    refresh();
+    const r = await api('/api/detect?force=1');   // actively re-choose the best match
+    renderDetect(r);
+    toast(r.selected ? 'Detected: ' + r.selected.path.split('/').slice(-1)[0] : 'No Gallery folder detected.');
+    await Promise.all([refresh(), loadCalcStatus()]);
+    updateActions();
   } catch (err) { toast('Detect failed: ' + err.message); }
-  finally { b.disabled = false; b.innerHTML = svg('search') + ' Auto-Detect'; }
+  finally { b.disabled = false; b.innerHTML = svg('search') + ' Detect Gallery'; }
 });
 
 // ---- maintenance ----
@@ -804,13 +917,39 @@ $('#funcs').addEventListener('click', (e) => {
   $('#sim').innerHTML = `<span class="key">${f.k}</span><span><b>${f.n}</b> — ${f.d}</span>`;
 });
 
-// ---- init ----
-(async () => {
-  loadSources(); loadCalcStatus();
-  try { await api('/api/detect'); } catch {}
-  refresh();
+// ---- sticky one-click bar: appears once the primary button scrolls out of view ----
+(() => {
+  const bar = $('#sticky-bar'), main = $('#btn-pipeline'), btn = $('#btn-pipeline-sticky');
+  if (!bar || !main || !btn) return;
+  btn.addEventListener('click', () => { if (pipelineRunning) return; main.scrollIntoView({ behavior: 'smooth', block: 'center' }); main.click(); });
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver((entries) => {
+      const show = !entries[0].isIntersecting;
+      bar.classList.toggle('show', show);
+      bar.setAttribute('aria-hidden', show ? 'false' : 'true');
+    }, { rootMargin: '0px 0px -60px 0px' }).observe(main);
+  }
 })();
-setInterval(refresh, 5000);
+
+// ---- live updates: SSE push (instant) with a slow poll as the safety net ----
+function connectSSE() {
+  let es;
+  try { es = new EventSource('/api/events'); } catch { setLiveMode('poll'); return; }
+  es.addEventListener('hello', () => setLiveMode('push'));
+  es.addEventListener('change', () => { syncAll(); });
+  es.addEventListener('convert-start', () => { if (!uiBusy()) setStep('convert', 'active', 'Converting…'); });
+  es.addEventListener('convert-progress', (e) => { try { onConvertProgress(JSON.parse(e.data)); } catch {} });
+  es.addEventListener('convert-done', (e) => { try { onConvertDone(JSON.parse(e.data)); } catch {} });
+  es.onerror = () => setLiveMode('poll');      // EventSource auto-reconnects; the poll covers the gap
+}
+
+// ---- init ----
+syncAll({ force: true });
+connectSSE();
+// USB calculator / Kit state can't be file-watched, so keep a low-frequency poll for those.
+setInterval(() => { if (!document.hidden) syncAll(); }, POLL_MS);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncAll(); });
+window.addEventListener('focus', () => syncAll());
 </script>
 </body>
 </html>
