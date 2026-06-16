@@ -718,11 +718,10 @@ const server = http.createServer(async (req, res) => {
       if (!images) return sendJSON(res, 400, { error: 'The Gallery folder has no images yet — Deploy first.' });
       const color = tagged ? tagColor(hpappdir) : null;
 
-      // 1) Bring the Connectivity Kit to the front (launch if needed).
-      spawnSync('open', ['-a', KIT_APP]);
-      // 2) In a SINGLE Finder window go to Documents + search, then arrange Finder
-      //    (left half) and the Connectivity Kit (right half) neatly side by side.
-      const pipeline =
+      // Two-phase so a *cold-launching* Kit can't steal focus mid-typing:
+      // 1) Do the Finder search FIRST, while nothing else is launching, and don't type
+      //    until Finder is verified frontmost. 2) THEN launch + place the Kit.
+      const finderScript =
         'set SW to 1440\n' +
         'set SH to 900\n' +
         'try\n' +
@@ -733,34 +732,52 @@ const server = http.createServer(async (req, res) => {
         'set halfW to SW div 2\n' +
         'set topY to 40\n' +
         'set botY to SH - 30\n' +
+        'tell application "Finder"\n' +
+        '  activate\n' +
+        '  if (count of windows) is 0 then make new Finder window\n' +
+        '  set target of front window to (path to documents folder)\n' +
+        '  try\n    set current view of front window to list view\n  end try\n' +
+        'end tell\n' +
+        // make sure Finder is truly frontmost before keystrokes land anywhere else
+        'tell application "System Events"\n' +
+        '  set n to 0\n' +
+        '  repeat until (frontmost of process "Finder") or n > 25\n' +
+        '    tell application "Finder" to activate\n' +
+        '    delay 0.1\n' +
+        '    set n to n + 1\n' +
+        '  end repeat\n' +
+        '  delay 0.2\n' +
+        '  keystroke "f" using command down\n' +
+        '  delay 0.7\n' +
+        '  keystroke "Gallery.hpappdir"\n' +
+        '  delay 1.0\n' +
+        'end tell\n' +
+        'try\n  tell application "Finder" to set bounds of front window to {0, topY, halfW, botY}\nend try\n' +
+        'return (SW as text) & "," & (SH as text)';
+      const rf = spawnSync('osascript', ['-e', finderScript], { encoding: 'utf8', timeout: 15000 });
+      const permIssue = rf.status !== 0;
+
+      // Now bring up the Connectivity Kit (after typing, so it can't grab focus from Finder),
+      // then place it on the right half next to Finder. Best-effort / non-fatal.
+      spawnSync('open', ['-a', KIT_APP]);
+      let SW = 1440, SH = 900;
+      const dims = (rf.stdout || '').trim().match(/^(\d+)\s*,\s*(\d+)/);
+      if (dims) { SW = parseInt(dims[1], 10); SH = parseInt(dims[2], 10); }
+      const halfW = Math.floor(SW / 2), topY = 40, botY = SH - 30;
+      const kitScript =
+        'set halfW to ' + halfW + '\nset topY to ' + topY + '\nset botY to ' + botY + '\nset SW to ' + SW + '\n' +
         'try\n' +
-        '  tell application "Finder"\n' +
-        '    activate\n' +
-        '    if (count of windows) is 0 then\n' +
-        '      make new Finder window\n' +
-        '    end if\n' +
-        '    set target of front window to (path to documents folder)\n' +
-        '    try\n      set current view of front window to list view\n    end try\n' +
-        '  end tell\n' +
-        '  delay 0.5\n' +
-        '  tell application "System Events"\n' +
-        '    keystroke "f" using command down\n' +
-        '    delay 0.7\n' +
-        '    keystroke "Gallery.hpappdir"\n' +
-        '    delay 1.0\n' +
-        '  end tell\n' +
-        '  tell application "Finder" to set bounds of front window to {0, topY, halfW, botY}\n' +
-        'end try\n' +
-        'try\n' +
-        '  tell application "System Events"\n' +
-        '    tell process "HP Connectivity Kit"\n' +
-        '      set position of front window to {halfW, topY}\n' +
-        '      try\n        set size of front window to {SW - halfW, botY - topY}\n      end try\n' +
+        '  with timeout of 12 seconds\n' +
+        '    tell application "System Events"\n' +
+        '      repeat until exists (window 1 of process "HP Connectivity Kit")\n        delay 0.2\n      end repeat\n' +
+        '      tell process "HP Connectivity Kit"\n' +
+        '        set position of front window to {halfW, topY}\n' +
+        '        try\n          set size of front window to {SW - halfW, botY - topY}\n        end try\n' +
+        '      end tell\n' +
         '    end tell\n' +
-        '  end tell\n' +
+        '  end timeout\n' +
         'end try';
-      const r = spawnSync('osascript', ['-e', pipeline], { encoding: 'utf8', timeout: 12000 });
-      const permIssue = r.status !== 0;
+      spawnSync('osascript', ['-e', kitScript], { encoding: 'utf8', timeout: 16000 });
 
       const which = color ? `the ${color}‑tagged ` : (tagged ? 'the tagged ' : 'the ');
       return sendJSON(res, 200, {
