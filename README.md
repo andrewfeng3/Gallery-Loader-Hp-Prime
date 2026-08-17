@@ -41,6 +41,25 @@ drag (which macOS blocks from being scripted — see [Limitations](#limitations)
 
 ---
 
+## ⚠️ Disclaimer — tag your `Gallery.hpappdir` with a Finder color
+
+**The Gallery folder must carry a Finder color tag to be auto-detected.** The panel
+identifies the *correct* `Gallery.hpappdir` by its colored folder tag — Spotlight is
+queried with `mdfind … kMDItemUserTags == "*"`, so an untagged folder is invisible to
+that lookup.
+
+Set one in Finder: **right-click `Gallery.hpappdir` → click a color**, or select it and
+use **File → Tags…**. Any of the standard colors works:
+
+> 🔴 Red · 🟠 Orange · 🟡 Yellow · 🟢 Green · 🔵 Blue · 🟣 Purple · ⚪️ Gray
+
+Without a tag, **Send to Calculator** falls back to guessing — it picks whichever
+detected `Gallery.hpappdir` holds the most images, which may be the wrong copy — and the
+panel can't tell you which folder to drag onto the HP Prime. Tagging also requires
+Spotlight indexing to be enabled for the volume the folder lives on.
+
+---
+
 ## Quick start
 
 ```bash

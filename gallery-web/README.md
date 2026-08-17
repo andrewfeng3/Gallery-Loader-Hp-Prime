@@ -5,6 +5,13 @@ A local control panel for loading images into the **HP Prime Gallery** app
 Gallery project folder, accept uploaded images, and copy images into the app
 folder so they show up on the calculator.
 
+> **⚠️ Disclaimer — the Gallery folder must have a Finder color tag.**
+> Auto-detection of the *correct* `Gallery.hpappdir` relies on its folder tag
+> (`mdfind … kMDItemUserTags`), so an untagged folder is invisible to that lookup.
+> Right-click the folder in Finder and pick a color — 🔴 Red, 🟠 Orange, 🟡 Yellow,
+> 🟢 Green, 🔵 Blue, 🟣 Purple, or ⚪️ Gray. Untagged, **Send to Calculator** just
+> guesses the folder with the most images, which may be the wrong copy.
+
 ## Install
 
 From the project root (one time), install the converter's Python deps (PyMuPDF,
